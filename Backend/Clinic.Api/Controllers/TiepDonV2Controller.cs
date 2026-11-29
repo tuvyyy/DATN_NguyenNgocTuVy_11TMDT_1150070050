@@ -19,7 +19,7 @@ namespace Clinic.Api.Controllers;
 [ApiController]
 [Route("api/tiepdon/v2")]
 [Route("api/reception/v2")]
-public class TiepDonV2Controller : ControllerBase
+public partial class TiepDonV2Controller : ControllerBase
 {
     private const string FeatureCode = "TIEP_DON";
     private const string MetaPrefix = "[RECEPTION_META]";
@@ -318,6 +318,11 @@ public class TiepDonV2Controller : ControllerBase
             NgaySinh = req.Ngay_sinh,
             GioiTinh = cleanedGender
         });
+        if (req.ExpectedPatientId.HasValue && existing?.Id != req.ExpectedPatientId)
+        {
+            return Conflict(new { message = "Thông tin định danh không khớp với bệnh nhân trong lịch hẹn." });
+        }
+
         var isNewPatient = existing == null;
 
         if (isNewPatient)
@@ -560,6 +565,7 @@ public class TiepDonV2Controller : ControllerBase
             && !string.IsNullOrWhiteSpace(intake.AppointmentCode))
         {
             matchedAppointment = await _db.DatLiches
+                .AsNoTracking()
                 .FirstOrDefaultAsync(x =>
                     x.MaDatLich == intake.AppointmentCode!.Trim()
                     && x.IdBenhNhan == dto.IdBenhNhan);
@@ -573,19 +579,11 @@ public class TiepDonV2Controller : ControllerBase
                 });
             }
 
-            var appointmentStatus = (matchedAppointment.TrangThai ?? string.Empty).Trim().ToUpperInvariant();
-            if (appointmentStatus is "DA_HUY" or "HUY" or "CANCELLED" or "DA_CHECKIN")
-            {
-                return Conflict(new
-                {
-                    state = "APPOINTMENT_NOT_AVAILABLE",
-                    message = appointmentStatus == "DA_CHECKIN"
-                        ? "Lịch hẹn đã được check-in, không thể tiếp đón lần nữa."
-                        : "Lịch hẹn đã hủy, không thể dùng để tiếp đón."
-                });
-            }
+            var isUpdate = dto.IdHoSo is > 0;
+            if (!isUpdate && !CanCheckInAppointment(matchedAppointment))
+                return AppointmentUnavailable();
 
-            if (matchedAppointment.Ngay != DateOnly.FromDateTime(today))
+            if (!isUpdate && matchedAppointment.Ngay != DateOnly.FromDateTime(today))
             {
                 return Conflict(new
                 {
@@ -595,10 +593,10 @@ public class TiepDonV2Controller : ControllerBase
             }
 
             var expectedDateTime = matchedAppointment.Ngay.ToDateTime(matchedAppointment.GioBatDau);
-            isLateAppointment = now > expectedDateTime.AddMinutes(15);
-            matchedAppointment.TrangThai = "DA_CHECKIN";
-            matchedAppointment.UpdatedAt = now;
+            var checkInTime = isUpdate ? matchedAppointment.UpdatedAt : now;
+            isLateAppointment = checkInTime > expectedDateTime.AddMinutes(15);
             intake.IsAppointmentLate = isLateAppointment;
+            intake.AppointmentCode = matchedAppointment.MaDatLich;
         }
 
         if (dto.IdHoSo.HasValue && dto.IdHoSo.Value > 0)
@@ -607,6 +605,16 @@ public class TiepDonV2Controller : ControllerBase
                 .Include(h => h.LanKhams)
                     .ThenInclude(l => l.SinhHieus)
                 .FirstOrDefaultAsync(h => h.Id == dto.IdHoSo.Value && h.IdBenhNhan == dto.IdBenhNhan);
+
+            if (hoSoUpdate != null && matchedAppointment != null
+                && !hoSoUpdate.LanKhams.Any(visit => visit.IdDatLich == matchedAppointment.Id))
+            {
+                return Conflict(new
+                {
+                    state = "APPOINTMENT_NOT_LINKED",
+                    message = "Mã lịch hẹn này chưa liên kết với hồ sơ. Hãy dùng nút Check-in trong danh sách lịch hẹn để tiếp đón."
+                });
+            }
 
             if (hoSoUpdate == null)
             {
@@ -835,6 +843,22 @@ public class TiepDonV2Controller : ControllerBase
 
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
+        if (matchedAppointment != null)
+        {
+            var claimed = await _db.DatLiches
+                .Where(appointment => appointment.Id == matchedAppointment.Id
+                    && appointment.IdBenhNhan == patient.Id
+                    && appointment.Active != false
+                    && appointment.Ngay == matchedAppointment.Ngay
+                    && appointment.GioBatDau == matchedAppointment.GioBatDau
+                    && appointment.TrangThai == matchedAppointment.TrangThai)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(appointment => appointment.TrangThai, AppointmentCheckedIn)
+                    .SetProperty(appointment => appointment.IdNguoiCapNhat, actorId)
+                    .SetProperty(appointment => appointment.UpdatedAt, now));
+            if (claimed == 0) return AppointmentUnavailable();
+        }
+
         var todayRecords = await _db.HoSoBenhAns
             .Include(h => h.IdKhuTiepDonNavigation)
             .Include(h => h.IdQuayTiepDonNavigation)
@@ -988,6 +1012,7 @@ public class TiepDonV2Controller : ControllerBase
         {
             IdHoSo = hoSo.Id,
             IdBenhNhan = patient.Id,
+            IdDatLich = matchedAppointment?.Id,
             TrangThai = "TIEP_DON",
             LyDo = intake?.LyDoKham,
             CreatedAt = now,
@@ -1056,6 +1081,7 @@ public class TiepDonV2Controller : ControllerBase
                 TrangThai = _status.NormalizeStatus(hoSo.TrangThai),
                 hoSo.NgayTao,
                 IdLanKham = lanKham.Id,
+                IdDatLich = lanKham.IdDatLich,
                 KhuTiepDon = BuildAreaDto(areaSelection.Area.Id, areaSelection.Area.MaKhu, areaSelection.Area.TenKhu),
                 QuayTiepDon = BuildCounterDto(areaSelection.Counter?.Id, areaSelection.Counter?.MaQuay, areaSelection.Counter?.TenQuay)
             }
@@ -1706,7 +1732,7 @@ public class TiepDonV2Controller : ControllerBase
         return File(bytes, "text/csv; charset=utf-8", $"tiuv-reception-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
     }
 
-    private async Task<List<object>> BuildEncounterRowsAsync(ReceptionListQueryDto query)
+    private async Task<List<object>> BuildEncounterRowsAsync(ReceptionListQueryDto query, long? encounterId = null)
     {
         var tab = Clean(query.Tab)?.ToLowerInvariant() ?? "today";
         var anchorDate = query.Date?.Date
@@ -1721,7 +1747,11 @@ public class TiepDonV2Controller : ControllerBase
             .Include(h => h.IdQuayTiepDonNavigation)
             .Where(h => h.IdBenhNhanNavigation != null && h.NgayTao.HasValue);
 
-        if (tab == "pending")
+        if (encounterId.HasValue)
+        {
+            q = q.Where(h => h.Id == encounterId.Value);
+        }
+        else if (tab == "pending")
         {
             q = q.Where(h => h.NgayTao.HasValue && h.NgayTao.Value.Date < anchorDate);
             if (query.FromDate.HasValue)
@@ -1775,6 +1805,17 @@ public class TiepDonV2Controller : ControllerBase
                 h.TrangThai,
                 h.NgayTao,
                 h.GhiChu,
+                Appointment = h.LanKhams
+                    .Where(visit => visit.IdDatLichNavigation != null)
+                    .OrderBy(visit => visit.Id)
+                    .Select(visit => new
+                    {
+                        visit.IdDatLichNavigation!.Id,
+                        visit.IdDatLichNavigation.MaDatLich,
+                        visit.IdDatLichNavigation.Ngay,
+                        visit.IdDatLichNavigation.GioBatDau
+                    })
+                    .FirstOrDefault(),
                 h.IdKhuTiepDon,
                 KhuMa = h.IdKhuTiepDonNavigation != null ? h.IdKhuTiepDonNavigation.MaKhu : null,
                 KhuTen = h.IdKhuTiepDonNavigation != null ? h.IdKhuTiepDonNavigation.TenKhu : null,
@@ -1859,7 +1900,8 @@ public class TiepDonV2Controller : ControllerBase
                 doiTuongThanhToan = meta.DoiTuongThanhToan,
                 ghiChuTiepDon = meta.GhiChuTiepDon,
                 lyDoTaoThemLuotTrongNgay = meta.LyDoTaoThemLuotTrongNgay,
-                appointmentCode = meta.AppointmentCode,
+                appointmentCode = row.Appointment?.MaDatLich ?? meta.AppointmentCode,
+                appointment = row.Appointment,
                 mucDoDau = meta.MucDoDau,
                 lyDoChuyenKhu = meta.LyDoChuyenKhu,
                 khuTiepDon = BuildAreaDto(row.IdKhuTiepDon, row.KhuMa ?? meta.MaKhuTiepDon, row.KhuTen ?? meta.TenKhuTiepDon),
@@ -1901,7 +1943,7 @@ public class TiepDonV2Controller : ControllerBase
 
         IEnumerable<dynamic> filtered = mapped;
 
-        filtered = tab switch
+        filtered = encounterId.HasValue ? filtered : tab switch
         {
             "cancelled" => filtered.Where(x => x.trangThai == HoSoTrangThaiService.DaHuy),
             "completed" => filtered.Where(x => x.trangThai is HoSoTrangThaiService.DaKham or HoSoTrangThaiService.DaDong),
@@ -3097,7 +3139,8 @@ public class TiepDonV2Controller : ControllerBase
             Clean(req.CCCD) ?? string.Empty,
             Clean(req.So_dien_thoai) ?? string.Empty,
             Clean(req.Ho_ten) ?? string.Empty,
-            req.Ngay_sinh?.ToString("yyyyMMdd") ?? string.Empty);
+            req.Ngay_sinh?.ToString("yyyyMMdd") ?? string.Empty,
+            req.ExpectedPatientId?.ToString(CultureInfo.InvariantCulture) ?? string.Empty);
 
         return Math.Abs(signature.GetHashCode());
     }

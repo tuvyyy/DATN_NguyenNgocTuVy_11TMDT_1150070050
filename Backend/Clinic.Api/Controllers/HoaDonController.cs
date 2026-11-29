@@ -381,6 +381,11 @@ namespace Clinic.Api.Controllers
                 .Where(x => x.IdHoSo == encounter.Id && x.IdSinhHieu.HasValue)
                 .OrderByDescending(x => x.CreatedAt)
                 .Select(x => x.IdSinhHieu).FirstOrDefaultAsync();
+            var appointmentId = await _db.LanKhams
+                .Where(visit => visit.IdHoSo == encounter.Id && visit.IdDatLich.HasValue)
+                .OrderBy(visit => visit.Id)
+                .Select(visit => visit.IdDatLich)
+                .FirstOrDefaultAsync();
             foreach (var line in lines)
             {
                 var queueVisit = await _db.LanKhams
@@ -405,6 +410,7 @@ namespace Clinic.Api.Controllers
                         IdPhong = line.RoomId,
                         IdBacSi = assignedDoctor,
                         IdSinhHieu = intakeVitalId,
+                        IdDatLich = appointmentId,
                         TrangThai = "CHO_KHAM",
                         CreatedAt = now,
                         UpdatedAt = now,
@@ -424,6 +430,7 @@ namespace Clinic.Api.Controllers
                 }
 
                 queueVisit.IdSinhHieu ??= intakeVitalId;
+                queueVisit.IdDatLich ??= appointmentId;
                 var duplicateLine = await _db.LanKhamDichVus.AnyAsync(x =>
                     x.IdLanKham == queueVisit.Id &&
                     x.IdDichVu == line.ServiceId &&

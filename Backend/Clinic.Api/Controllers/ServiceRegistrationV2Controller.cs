@@ -745,6 +745,7 @@ public class ServiceRegistrationV2Controller : ControllerBase
                 }
 
                 queueLanKham.IdSinhHieu ??= baseLanKham.IdSinhHieu;
+                queueLanKham.IdDatLich ??= baseLanKham.IdDatLich;
                 var duplicateLine = await _db.LanKhamDichVus.AnyAsync(x =>
                     x.IdLanKham == queueLanKham.Id &&
                     x.IdDichVu == line.ServiceId &&

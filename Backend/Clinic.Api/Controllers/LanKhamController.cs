@@ -58,6 +58,7 @@ namespace Clinic.Api.Controllers
                 .Include(x => x.IdPhongNavigation)
                 .Include(x => x.IdBacSiNavigation)
                 .Include(x => x.IdBenhNavigation)
+                .Include(x => x.IdDatLichNavigation)
                 .FirstOrDefaultAsync(x => x.Id == id);
 
             if (lk == null)
@@ -156,6 +157,13 @@ namespace Clinic.Api.Controllers
                 maHoSo = hs?.MaHs,
                 maHs = hs?.MaHs,
                 trangThaiHoSo = hs?.TrangThai,
+                appointment = lk.IdDatLichNavigation == null ? null : new
+                {
+                    lk.IdDatLichNavigation.Id,
+                    lk.IdDatLichNavigation.MaDatLich,
+                    lk.IdDatLichNavigation.Ngay,
+                    lk.IdDatLichNavigation.GioBatDau
+                },
                 mucUuTien = ReadMetaString(hs?.GhiChu, "priority"),
                 doiTuongThanhToan = ReadMetaString(hs?.GhiChu, "paymentObject"),
                 phong = lk.IdPhongNavigation == null ? null : new

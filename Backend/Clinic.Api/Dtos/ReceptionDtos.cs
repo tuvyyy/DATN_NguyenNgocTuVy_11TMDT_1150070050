@@ -31,6 +31,7 @@ public class FullReceptionRequest
 
 public class PatientCreateRequest
 {
+    public long? ExpectedPatientId { get; set; }
     public string Ho_ten { get; set; } = default!;
     public DateTime? Ngay_sinh { get; set; }
     public string? Gioi_tinh { get; set; }
@@ -102,14 +103,11 @@ public class ReceptionCreateRecordRequest
 
 public class AppointmentCreateRequest
 {
-    public string? GhiChu { get; set; }
+    public Guid? RequestId { get; set; }
     public long IdBenhNhan { get; set; }
-    public long? IdBacSi { get; set; }
-    public int? IdPhong { get; set; }
     public DateOnly Ngay { get; set; }
-    public TimeOnly GioBatDau { get; set; }
+    public TimeOnly? GioBatDau { get; set; }
     public TimeOnly? GioKetThuc { get; set; }
-    public long IdNguoiTao { get; set; }
 }
 
 public class DirectVisitCreateRequest

@@ -157,11 +157,58 @@ try
     var patient = await Request(reception, HttpMethod.Post, "/api/tiepdon/v2/patients/upsert", patientRequest, "Tiếp đón tạo bệnh nhân mô phỏng", 200);
     var patientId = patient["patient"]!["id"]!.GetValue<long>();
     await Request(reception, HttpMethod.Post, "/api/tiepdon/v2/patients/upsert", patientRequest, "Lưu lặp bệnh nhân với cùng khóa yêu cầu", 200);
+    patientRequest.ExpectedPatientId = patientId + 1;
+    await Request(reception, HttpMethod.Post, "/api/tiepdon/v2/patients/upsert", patientRequest, "Check-in không được ghi vào bệnh nhân khác với lịch đã chọn", 409);
     Check(await db.BenhNhans.CountAsync() == 1, "Lưu lặp không tạo trùng bệnh nhân");
-    var intake = new ReceptionCreateRecordRequest { IdBenhNhan = patientId, IdNguoiTao = users["reception_e2e"], ChuyenSangDangKyDichVu = true, IdempotencyKey = "encounter-e2e", SinhHieu = new() { NhietDo = 37, NhipTim = 75, HuyetApTamThu = 120, HuyetApTamTruong = 80, NhipTho = 18, SpO2 = 98, ChieuCao = 170, CanNang = 65 }, ThongTinTiepDon = new() { IdKhuTiepDon = area.Id, IdQuayTiepDon = counter.Id, NguonTiepNhan = "Trực tiếp", LoaiKham = "Khám mới", LyDoKham = "Ca mô phỏng phục vụ kiểm thử", MucUuTien = "Thường", DoiTuongThanhToan = "Tự phí" } };
-    var encounter = await Request(reception, HttpMethod.Post, "/api/tiepdon/v2/encounters/save", intake, "Lưu hồ sơ và sinh hiệu", 200);
+    const string appointmentsPath = "/api/tiepdon/v2/appointments";
+    const string receptionSavePath = "/api/tiepdon/v2/encounters/save";
+    var appointmentDate = DateOnly.FromDateTime(DateTime.Today);
+    var booking = new AppointmentCreateRequest { RequestId = Guid.NewGuid(), IdBenhNhan = patientId, Ngay = appointmentDate, GioBatDau = new(9, 0), GioKetThuc = new(9, 15) };
+    await Request(cashier, HttpMethod.Post, appointmentsPath, booking, "Thu ngân không được tạo lịch hẹn", 403);
+    var appointment = await Request(reception, HttpMethod.Post, appointmentsPath, booking, "Tiếp đón đặt lịch cho bệnh nhân", 201);
+    var appointmentId = appointment["id"]!.GetValue<long>();
+    var appointmentCode = appointment["maDatLich"]!.GetValue<string>();
+    var replay = await Request(reception, HttpMethod.Post, appointmentsPath, booking, "Gửi lại yêu cầu đặt lịch", 200);
+    Check(replay["id"]!.GetValue<long>() == appointmentId && await db.DatLiches.CountAsync() == 1, "Gửi lại yêu cầu giữ nguyên lịch hẹn");
+    var appointmentList = await Request(reception, HttpMethod.Get, $"{appointmentsPath}?date={appointmentDate:yyyy-MM-dd}", null, "Tải danh sách lịch theo ngày", 200);
+    var listed = appointmentList["items"]![0]!;
+    Check(listed["canCheckIn"]!.GetValue<bool>() && listed["trangThai"]!.GetValue<string>() == "DA_DAT", "Lịch trong ngày sẵn sàng check-in");
+    var bookingDetail = await Request(reception, HttpMethod.Get, $"{appointmentsPath}/{appointmentId}", null, "Nạp bệnh nhân và giờ hẹn vào màn check-in", 200);
+    Check(bookingDetail["patient"]!["id"]!.GetValue<long>() == patientId
+        && bookingDetail["appointment"]!["maDatLich"]!.GetValue<string>() == appointmentCode,
+        "Chi tiết lịch trả đúng bệnh nhân và mã hẹn");
+
+    var otherBooking = new AppointmentCreateRequest { IdBenhNhan = patientId, Ngay = appointmentDate.AddDays(1), GioBatDau = new(9, 0) };
+    var tomorrow = await Request(reception, HttpMethod.Post, appointmentsPath, otherBooking, "Tạo lịch ngày mai", 201);
+    var intake = new ReceptionCreateRecordRequest { IdBenhNhan = patientId, IdNguoiTao = users["reception_e2e"], ChuyenSangDangKyDichVu = true, IdempotencyKey = "encounter-e2e", SinhHieu = new() { NhietDo = 37, NhipTim = 75, HuyetApTamThu = 120, HuyetApTamTruong = 80, NhipTho = 18, SpO2 = 98, ChieuCao = 170, CanNang = 65 }, ThongTinTiepDon = new() { IdKhuTiepDon = area.Id, IdQuayTiepDon = counter.Id, NguonTiepNhan = "Đặt lịch", AppointmentCode = tomorrow["maDatLich"]!.GetValue<string>(), LoaiKham = "Khám mới", LyDoKham = "Ca mô phỏng phục vụ kiểm thử", MucUuTien = "Thường", DoiTuongThanhToan = "Tự phí" } };
+    var wrongDate = await Request(reception, HttpMethod.Post, receptionSavePath, intake, "Chặn check-in sai ngày", 409);
+    Check(wrongDate["state"]!.GetValue<string>() == "APPOINTMENT_WRONG_DATE", "Check-in sai ngày trả lý do rõ ràng");
+
+    intake.ThongTinTiepDon!.AppointmentCode = appointmentCode;
+    var encounter = await Request(reception, HttpMethod.Post, receptionSavePath, intake, "Check-in, lưu hồ sơ và sinh hiệu", 200);
     var encounterId = encounter["encounter"]!["id"]!.GetValue<long>();
-    await Request(reception, HttpMethod.Post, "/api/tiepdon/v2/encounters/save", intake, "Lưu lặp hồ sơ có cùng khóa yêu cầu", 200);
+    await Request(reception, HttpMethod.Post, receptionSavePath, intake, "Lưu lặp hồ sơ có cùng khóa yêu cầu", 200);
+    intake.IdempotencyKey = "duplicate-appointment-check-in";
+    var duplicateCheckIn = await Request(reception, HttpMethod.Post, receptionSavePath, intake, "Chặn dùng lại lịch đã check-in", 409);
+    Check(duplicateCheckIn["state"]!.GetValue<string>() == "APPOINTMENT_NOT_AVAILABLE", "Lịch hẹn chỉ được check-in một lần");
+    var reopened = await Request(reception, HttpMethod.Get, $"/api/tiepdon/v2/encounters/{encounterId}/reception", null, "Mở lại lượt khám từ lịch hẹn", 200);
+    Check(reopened["appointment"]!["id"]!.GetValue<long>() == appointmentId
+        && reopened["appointment"]!["maDatLich"]!.GetValue<string>() == appointmentCode
+        && await db.LanKhams.AnyAsync(visit => visit.IdHoSo == encounterId && visit.IdDatLich == appointmentId),
+        "Mở lại lượt khám đọc mã hẹn từ khóa ngoại đã lưu");
+    var checkedInList = await Request(reception, HttpMethod.Get, $"{appointmentsPath}?date={appointmentDate:yyyy-MM-dd}", null, "Tải lại danh sách sau check-in", 200);
+    var checkedInRow = checkedInList["items"]![0]!;
+    Check(checkedInRow["trangThai"]!.GetValue<string>() == "DA_CHECKIN" && checkedInRow["idHoSo"]!.GetValue<long>() == encounterId,
+        "Danh sách lịch hẹn giữ đúng hồ sơ để mở lại");
+
+    otherBooking.Ngay = appointmentDate;
+    otherBooking.GioBatDau = new(14, 0);
+    var extraAppointment = await Request(reception, HttpMethod.Post, appointmentsPath, otherBooking, "Tạo lịch khác cùng ngày", 201);
+    var extraAppointmentId = extraAppointment["id"]!.GetValue<long>();
+    intake.ThongTinTiepDon.AppointmentCode = extraAppointment["maDatLich"]!.GetValue<string>();
+    await Request(reception, HttpMethod.Post, receptionSavePath, intake, "Chặn check-in khi đã có hồ sơ đang hoạt động", 409);
+    Check(await db.DatLiches.AnyAsync(item => item.Id == extraAppointmentId && item.TrangThai == "DA_DAT"),
+        "Check-in thất bại trả lịch về trạng thái đã đặt");
     Check(await db.HoSoBenhAns.CountAsync() == 1, "Không tạo trùng hồ sơ đang hoạt động");
     await Request(reception, HttpMethod.Post, "/api/chidinh/v2/service-orders/confirm", new ServiceOrderRequestDto { EncounterId = encounterId, PatientId = patientId, ServiceIds = new() { otherService.Id }, ForceRequirePayment = true }, "Chặn dịch vụ khác khu", 400);
     var order = new ServiceOrderRequestDto { EncounterId = encounterId, PatientId = patientId, ServiceIds = new() { service.Id }, ForceRequirePayment = false, AllowQueueBeforePayment = true, IdempotencyKey = "order-e2e" };
@@ -187,7 +234,10 @@ try
     await Request(cashier, HttpMethod.Put, $"/api/HoaDon/xac-nhan-thanh-toan/{examInvoice.Id}", users["cashier_e2e"], "Chặn thanh toán hóa đơn hai lần", 400);
     var visit = await db.LanKhams.AsNoTracking().SingleAsync(x => x.IdPhong == room.Id);
     Check(visit.IdSinhHieu.HasValue, "Lượt vào phòng khám giữ liên kết sinh hiệu tiếp đón");
+    Check(visit.IdDatLich == appointmentId, "Lượt vào phòng khám giữ liên kết lịch hẹn");
     await Request(doctorClient, HttpMethod.Patch, $"/api/LanKham/{visit.Id}/start", null, "Bác sĩ bắt đầu khám đúng phòng", 200);
+    var visitDetail = await Request(doctorClient, HttpMethod.Get, $"/api/LanKham/lan-kham/{visit.Id}/detail", null, "Bác sĩ mở lại chi tiết lượt khám đã đặt lịch", 200);
+    Check(visitDetail["appointment"]!["maDatLich"]!.GetValue<string>() == appointmentCode, "Chi tiết khám trả đúng mã lịch hẹn");
     await Request(doctor2, HttpMethod.Patch, $"/api/LanKham/{visit.Id}/start", null, "Bác sĩ khác không chiếm lượt đã nhận", 400, 403);
     await Request(doctor2, HttpMethod.Get, $"/api/LanKham/lan-kham/{visit.Id}/detail", null, "Bác sĩ khác không đọc chi tiết lượt ngoài phạm vi", 400, 403);
     await Request(doctorClient, HttpMethod.Put, $"/api/LanKham/{visit.Id}", new LanKhamUpdateDto(), "Chặn kết luận thiếu dữ liệu", 400);

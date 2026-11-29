@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   AlertTriangle,
   Ban,
+  CalendarDays,
   CheckCircle2,
   ChevronDown,
   Clock3,
@@ -38,6 +39,7 @@ import {
   getReceptionDictionariesV2,
 } from "../api/TiepDonApi";
 import { hasMojibake, normalizeVietnameseText } from "../utils/textCodec";
+import ReceptionAppointments from "./ReceptionAppointments";
 
 const STATUS_BADGE_CONFIG = {
   MOI_TAO: { label: "Mới tạo", className: "bg-sky-100 text-sky-700" },
@@ -492,6 +494,14 @@ const mergeEncounterResults = (results, page, pageSize, statusFilterValue = "ALL
 };
 
 export default function TiepDonDanhSach({ initialTab = "today" }) {
+  const { search } = useLocation();
+  if (new URLSearchParams(search).get("tab") === "appointments") {
+    return <ReceptionAppointments />;
+  }
+  return <EncounterList initialTab={initialTab} />;
+}
+
+function EncounterList({ initialTab }) {
   const navigate = useNavigate();
   const location = useLocation();
   const {
@@ -573,11 +583,6 @@ export default function TiepDonDanhSach({ initialTab = "today" }) {
 
   useEffect(() => {
     const queryTab = new URLSearchParams(location.search).get("tab");
-    if (queryTab === "appointments") {
-      setActiveTab("today");
-      setNguonFilter("Đặt lịch");
-      return;
-    }
     if (queryTab === "pending") {
       setActiveTab("today");
       return;
@@ -811,6 +816,10 @@ export default function TiepDonDanhSach({ initialTab = "today" }) {
   };
 
   const navigateToForm = (record) => {
+    if (record?.appointment?.id) {
+      navigate(`/tiep-don/nhap?encounterId=${record.id}`);
+      return;
+    }
     navigate("/tiep-don/nhap", {
       state: {
         prefillEncounter: record,
@@ -1302,6 +1311,13 @@ export default function TiepDonDanhSach({ initialTab = "today" }) {
                     );
                   })}
                 </div>
+                <Link
+                  to="/tiep-don/danh-sach?tab=appointments"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-sky-200 bg-white px-3.5 text-xs font-semibold text-sky-800 hover:bg-sky-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600"
+                >
+                  <CalendarDays size={14} aria-hidden="true" />
+                  Lịch hẹn
+                </Link>
                 {(
                   <button
                     type="button"

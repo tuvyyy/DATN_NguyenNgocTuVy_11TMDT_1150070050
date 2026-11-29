@@ -20,7 +20,9 @@ import { usePermission } from "../hooks/UsePermission";
 import {
   cancelEncounterV2,
   exportEncounterV2,
+  getAppointmentV2,
   getEncounterListV2,
+  getReceptionEncounterV2,
   getReceptionAreasV2,
   getReceptionDictionariesV2,
   getEncounterTimelineV2,
@@ -31,6 +33,7 @@ import {
 } from "../api/TiepDonApi";
 import AnimatedSelect from "../components/ui/AnimatedSelect";
 import { hasMojibake, matchBestOption, normalizeVietnameseText, toLooseKey } from "../utils/textCodec";
+import { formatAppointmentDate, formatAppointmentTime } from "../utils/appointmentTime";
 
 const PAYMENT_SELF_PAY = "Tự phí";
 const PAYMENT_INSURANCE = "Bảo hiểm";
@@ -584,6 +587,11 @@ const toEncounterPayload = (form, vital, patientId, moveToService, selectedEncou
 export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const query = new URLSearchParams(viewMode === "form" ? location.search : "");
+  const encounterTarget = query.get("encounterId");
+  const appointmentTarget = encounterTarget ? null : query.get("appointmentId");
+  const viewTarget = encounterTarget ? `encounter:${encounterTarget}` : appointmentTarget ? `appointment:${appointmentTarget}` : "";
+  const compactForm = viewMode === "form" && !viewTarget;
   const {
     canView,
     canAdd,
@@ -599,6 +607,8 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
   const [vital, setVital] = useState(EMPTY_VITAL);
   const [errors, setErrors] = useState({});
   const [selectedEncounter, setSelectedEncounter] = useState(null);
+  const [linkedAppointment, setLinkedAppointment] = useState(null);
+  const [targetLoad, setTargetLoad] = useState({ key: "", error: "" });
   const [lookupTodayRecord, setLookupTodayRecord] = useState(null);
 
   const [activeTab, setActiveTab] = useState(initialTab || "today");
@@ -844,6 +854,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
   }, [records, selectedEncounter?.id]);
 
   useEffect(() => {
+    let ignore = false;
     const lookupTimer = setTimeout(async () => {
       const payload = {
         CCCD: normalize(form.cccd) || undefined,
@@ -858,12 +869,14 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
 
       const hasSignal = payload.CCCD || payload.SoDienThoai || payload.MaBenhNhan;
       if (!hasSignal) {
+        setLookupLoading(false);
         setLookupTodayRecord(null);
         return;
       }
 
       setLookupLoading(true);
       const res = await lookupPatientV2(payload);
+      if (ignore) return;
       setLookupLoading(false);
 
       if (!res || res.status >= 400 || !res.data?.exists || !res.data?.patient) {
@@ -915,6 +928,8 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
           canSelectService: true,
         });
 
+        if (selectedEncounter?.id) return;
+
         if (todayRecord.isOtherArea) {
           const areaName = todayRecord.khuTiepDon?.tenKhu || todayRecord.khuTiepDon?.maKhu || "khu khác";
           setNotice({
@@ -949,6 +964,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
         }
       } else {
         setLookupTodayRecord(null);
+        if (linkedAppointment || selectedEncounter?.id) return;
         setNotice({ type: "", text: "" });
         setWarningModal({
           open: true,
@@ -958,8 +974,11 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
       }
     }, 650);
 
-    return () => clearTimeout(lookupTimer);
-  }, [form.cccd, form.so_dien_thoai, form.ma_bn, form.ho_ten, form.ngay_sinh, form.gioi_tinh, form.id_khu_tiep_don, form.ma_khu_tiep_don]);
+    return () => {
+      ignore = true;
+      clearTimeout(lookupTimer);
+    };
+  }, [form.cccd, form.so_dien_thoai, form.ma_bn, form.ho_ten, form.ngay_sinh, form.gioi_tinh, form.id_khu_tiep_don, form.ma_khu_tiep_don, linkedAppointment, selectedEncounter?.id]);
 
   useEffect(() => {
     const keyword = normalize(form.dia_chi_xa);
@@ -1129,7 +1148,9 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
   const applyEncounterToForm = useCallback(
     (record, withNotice = true) => {
       if (!record) return;
-      setSelectedEncounter({
+      setLookupTodayRecord(null);
+      setLinkedAppointment(record.appointment ? { ...record.appointment, patientId: record.benhNhan?.idBenhNhan } : null);
+      setSelectedEncounter(record.id ? {
         id: record?.id,
         maHs: record?.maHs || "",
         trangThai: record?.trangThai || "",
@@ -1139,7 +1160,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
         canEditEncounter: record?.canEditEncounter !== false,
         canCancel: record?.canCancel !== false,
         canSelectService: record?.canSelectService !== false,
-      });
+      } : null);
       setForm((prev) => ({
         ...prev,
         ma_bn: record?.benhNhan?.maBn || prev.ma_bn,
@@ -1149,7 +1170,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
         cccd: record?.benhNhan?.cccd || prev.cccd,
         so_dien_thoai: record?.benhNhan?.soDienThoai || prev.so_dien_thoai,
         loai_kham: toCanonicalLoaiKham(record?.loaiKham || prev.loai_kham),
-        nguon_tiep_nhan: toCanonicalNguon(record?.nguonTiepNhan || prev.nguon_tiep_nhan),
+        nguon_tiep_nhan: record.appointment ? "Đặt lịch" : toCanonicalNguon(record?.nguonTiepNhan || prev.nguon_tiep_nhan),
         muc_uu_tien: toCanonicalUuTien(record?.mucUuTien || prev.muc_uu_tien),
         ly_do_kham: normalizeVietnameseText(record?.lyDoKham) || prev.ly_do_kham,
         trieu_chung_ban_dau: normalizeVietnameseText(record?.trieuChungBanDau) || prev.trieu_chung_ban_dau,
@@ -1157,7 +1178,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
         doi_tuong_thanh_toan: toCanonicalThanhToan(record?.doiTuongThanhToan || prev.doi_tuong_thanh_toan),
         ghi_chu_tiep_don: normalizeVietnameseText(record?.ghiChuTiepDon) || prev.ghi_chu_tiep_don,
         ly_do_tao_them_luot: normalizeVietnameseText(record?.lyDoTaoThemLuotTrongNgay) || prev.ly_do_tao_them_luot,
-        ma_lich_hen: record?.appointmentCode || prev.ma_lich_hen,
+        ma_lich_hen: record.appointment?.maDatLich || record.appointmentCode || "",
         email: normalizeVietnameseText(record?.benhNhan?.email) || prev.email,
         nghe_nghiep: normalizeVietnameseText(record?.benhNhan?.ngheNghiep) || prev.nghe_nghiep,
         dia_chi_duong: normalizeVietnameseText(record?.benhNhan?.diaChiDuong) || prev.dia_chi_duong,
@@ -1202,6 +1223,43 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
     navigate(location.pathname, { replace: true, state: null });
   }, [applyEncounterToForm, location.pathname, location.state, navigate, viewMode]);
 
+  useEffect(() => {
+    if (!viewTarget || !canView || permLoading) return;
+
+    let ignore = false;
+    const load = async () => {
+      try {
+        const response = encounterTarget
+          ? await getReceptionEncounterV2(encodeURIComponent(encounterTarget))
+          : await getAppointmentV2(encodeURIComponent(appointmentTarget));
+        if (ignore) return;
+        if (response.status >= 400) {
+          setTargetLoad({ key: viewTarget, error: response.data?.message || "Không mở được thông tin tiếp đón." });
+          return;
+        }
+        if (encounterTarget) {
+          applyEncounterToForm(response.data, false);
+        } else {
+          const { appointment, patient } = response.data;
+          if (appointment.idHoSo) {
+            navigate(`/tiep-don/nhap?encounterId=${appointment.idHoSo}`, { replace: true });
+            return;
+          }
+          if (!canAdd || !appointment.canCheckIn || !patient) {
+            setTargetLoad({ key: viewTarget, error: "Lịch hẹn hiện chưa thể check-in." });
+            return;
+          }
+          applyEncounterToForm({ appointment, benhNhan: { ...patient, idBenhNhan: patient.id } }, false);
+        }
+        setTargetLoad({ key: viewTarget, error: "" });
+      } catch {
+        if (!ignore) setTargetLoad({ key: viewTarget, error: "Không kết nối được để mở thông tin tiếp đón." });
+      }
+    };
+    load();
+    return () => { ignore = true; };
+  }, [viewTarget, encounterTarget, appointmentTarget, canView, canAdd, permLoading, applyEncounterToForm, navigate]);
+
   const resetForm = () => {
     const currentArea = receptionAreas.find((area) => String(area.id) === String(form.id_khu_tiep_don))
       || receptionAreas.find((area) => area.isDefault)
@@ -1212,12 +1270,15 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
     setForm({ ...EMPTY_FORM, ...buildAreaFormPatch(currentArea, currentCounter) });
     setVital(EMPTY_VITAL);
     setSelectedEncounter(null);
+    setLinkedAppointment(null);
+    setTargetLoad({ key: "", error: "" });
     setLookupTodayRecord(null);
     setWardSuggestions([]);
     setWardSuggestLoading(false);
     setWardSuggestError("");
     setErrors({});
     setNotice({ type: "", text: "" });
+    if (viewTarget) navigate("/tiep-don/nhap", { replace: true });
   };
 
   const handleClearForm = () => {
@@ -1254,7 +1315,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
       });
       return;
     }
-    if (lookupTodayRecord && (lookupTodayRecord.isActive || isActiveEncounterStatus(lookupTodayRecord.trangThai))) {
+    if (!selectedEncounter?.id && lookupTodayRecord && (lookupTodayRecord.isActive || isActiveEncounterStatus(lookupTodayRecord.trangThai))) {
       const areaName = lookupTodayRecord.khuTiepDon?.tenKhu || lookupTodayRecord.khuTiepDon?.maKhu || "chưa xác định khu";
       setWarningModal({
         open: true,
@@ -1303,6 +1364,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
     setNotice({ type: "", text: "" });
 
     const patientPayload = {
+      expectedPatientId: linkedAppointment?.patientId,
       ho_ten: normalize(form.ho_ten) || null,
       ngay_sinh: normalize(form.ngay_sinh) || null,
       gioi_tinh: normalize(form.gioi_tinh) || null,
@@ -1419,9 +1481,12 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
     }
     setNotice({
       type: "success",
-      text: encounterRes.data?.message || "Lưu tiếp đón thành công.",
+      text: appointmentTarget ? "Đã check-in và lưu lượt khám." : encounterRes.data?.message || "Lưu tiếp đón thành công.",
     });
 
+    if (!moveToService && appointmentTarget && encounter?.id) {
+      navigate(`/tiep-don/nhap?encounterId=${encounter.id}`, { replace: true });
+    }
     await loadList();
 
     if (moveToService && encounter?.id) {
@@ -1620,14 +1685,27 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
     return <div className="p-8 text-center text-lg font-semibold text-rose-600">Bạn không có quyền xem màn tiếp đón.</div>;
   }
 
+  if (viewTarget && (targetLoad.key !== viewTarget || targetLoad.error)) {
+    return (
+      <MainLayout>
+        <div className="space-y-3 p-6 text-sm">
+          <p role={targetLoad.key === viewTarget && targetLoad.error ? "alert" : "status"}>
+            {targetLoad.key === viewTarget ? targetLoad.error : "Đang tải thông tin tiếp đón…"}
+          </p>
+          <button type="button" className="font-semibold text-sky-800 hover:underline" onClick={() => navigate("/tiep-don/danh-sach?tab=appointments")}>Về lịch hẹn</button>
+        </div>
+      </MainLayout>
+    );
+  }
+
   return (
     <MainLayout>
       <div
         className={`h-[calc(100vh-90px)] w-full bg-gradient-to-b from-sky-50 via-white to-cyan-50 p-3 ${
-          viewMode === "form" ? "overflow-hidden" : "overflow-y-auto"
+          compactForm ? "overflow-hidden" : "overflow-y-auto"
         }`}
       >
-        <div className={`${viewMode === "form" ? "flex h-full min-h-0 flex-col gap-3" : "space-y-4"}`}>
+        <div className={compactForm ? "flex h-full min-h-0 flex-col gap-3" : "space-y-4"}>
           {notice.text && notice.type !== "error" && <Notice type={notice.type} text={notice.text} />}
           {notice.text && notice.type === "error" && (
             <ErrorNoticeModal text={notice.text} onClose={() => setNotice({ type: "", text: "" })} />
@@ -1837,12 +1915,12 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
             )}
 
             {showFormPanel && (
-            <section className={`w-full xl:col-span-3 ${viewMode === "form" ? "h-full min-h-0 overflow-hidden" : ""}`}>
+            <section className={`w-full xl:col-span-3 ${compactForm ? "h-full min-h-0 overflow-hidden" : ""}`}>
               <div className="flex flex-wrap items-center justify-end gap-2 border-b border-slate-200 bg-white/70 px-2 pb-2">
                 <div className="mr-auto flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => navigate("/tiep-don/nhap")}
+                    onClick={() => viewTarget ? handleClearForm() : navigate("/tiep-don/nhap")}
                     className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1 text-sm font-semibold text-sky-700 hover:bg-sky-100"
                     title="Tiếp đón"
                   >
@@ -1857,6 +1935,13 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                   >
                     <ListChecks size={14} />
                     Danh sách
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/tiep-don/danh-sach?tab=appointments${linkedAppointment ? `&date=${linkedAppointment.ngay}` : ""}`)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-white px-3 py-1 text-sm font-semibold text-sky-700 hover:bg-sky-50"
+                  >
+                    <Calendar size={14} aria-hidden="true" /> Lịch hẹn
                   </button>
                   <button
                     type="button"
@@ -1892,7 +1977,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                   disabled={!canSave || savingMode !== ""}
                   className="rounded-lg border border-sky-300 bg-white px-3 py-1 text-sm font-semibold text-sky-700 hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {savingMode === "save-only" ? "Đang lưu..." : "Lưu tiếp đón"}
+                  {savingMode === "save-only" ? "Đang lưu..." : appointmentTarget ? "Xác nhận check-in" : "Lưu tiếp đón"}
                 </button>
                 <button
                   type="button"
@@ -1901,7 +1986,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                   disabled={!canSave || savingMode !== ""}
                   className="rounded-lg bg-gradient-to-r from-sky-600 to-cyan-500 px-4 py-1 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-70"
                 >
-                  {savingMode === "move-service" ? "Đang xử lý..." : "Lưu tiếp đón & chọn dịch vụ"}
+                  {savingMode === "move-service" ? "Đang xử lý..." : appointmentTarget ? "Check-in & chọn dịch vụ" : "Lưu tiếp đón & chọn dịch vụ"}
                 </button>
               </div>
 
@@ -1911,7 +1996,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                 </div>
               )}
 
-              {(lookupLoading || dictionaryLoading || areaLoading || selectedEncounter?.id) && (
+              {(lookupLoading || dictionaryLoading || areaLoading || selectedEncounter?.id || linkedAppointment) && (
                 <div className="mt-1 space-y-1">
                   {lookupLoading && <p className="text-[11px] italic text-slate-500">Đang kiểm tra thông tin bệnh nhân...</p>}
                   {dictionaryLoading && <p className="text-[11px] italic text-slate-500">Đang đồng bộ danh mục tiếp đón...</p>}
@@ -1928,11 +2013,18 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                       {isSelectedEncounterOtherArea && " • Cần lý do chuyển/nhận khu"}
                     </div>
                   )}
+                  {linkedAppointment && (
+                    <p className="rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-xs text-sky-900">
+                      <strong>{selectedEncounter?.id ? "Lịch hẹn liên quan" : "Check-in lịch hẹn"}</strong>
+                      {" · "}{linkedAppointment.maDatLich}{" · "}
+                      {formatAppointmentTime(linkedAppointment)}, {formatAppointmentDate(linkedAppointment.ngay)}
+                    </p>
+                  )}
                 </div>
               )}
 
-              <div className={`${viewMode === "form" ? "mt-2 h-[calc(100%-78px)] overflow-hidden" : "mt-3"}`}>
-                <div className={`${viewMode === "form" ? "flex h-full min-h-0 flex-col gap-2" : "space-y-2"}`}>
+              <div className={compactForm ? "mt-2 h-[calc(100%-78px)] overflow-hidden" : "mt-3"}>
+                <div className={compactForm ? "flex h-full min-h-0 flex-col gap-2" : "space-y-2"}>
                   <PanelSection title="Chọn quầy tiếp đón" className="shrink-0">
                     <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-7">
                       <InputField label="Mã BN" name="ma_bn" value={form.ma_bn} onChange={handleChange} readOnly />
@@ -1945,6 +2037,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                         label={isNguonDatLich(form.nguon_tiep_nhan) ? "Mã lịch hẹn *" : "Mã lịch hẹn"}
                         name="ma_lich_hen"
                         value={form.ma_lich_hen}
+                        readOnly={Boolean(linkedAppointment)}
                         onChange={handleChange}
                         error={errors.ma_lich_hen}
                       />
@@ -2132,7 +2225,11 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                       scrollable
                     >
                       <div className="grid grid-cols-1 gap-2">
-                        <SelectField required label="Nguồn tiếp nhận *" name="nguon_tiep_nhan" value={form.nguon_tiep_nhan} onChange={handleChange} options={nguonOptions} error={errors.nguon_tiep_nhan} />
+                        {linkedAppointment ? (
+                          <InputField readOnly label="Nguồn tiếp nhận" name="nguon_tiep_nhan" value={form.nguon_tiep_nhan} />
+                        ) : (
+                          <SelectField required label="Nguồn tiếp nhận *" name="nguon_tiep_nhan" value={form.nguon_tiep_nhan} onChange={handleChange} options={nguonOptions} error={errors.nguon_tiep_nhan} />
+                        )}
                         <SelectField required label="Loại khám *" name="loai_kham" value={form.loai_kham} onChange={handleChange} options={loaiKhamOptions} error={errors.loai_kham} />
                         <SelectField required label="Mức ưu tiên *" name="muc_uu_tien" value={form.muc_uu_tien} onChange={handleChange} options={mucUuTienOptions} error={errors.muc_uu_tien} />
                         <InputField label="Thời gian xuất hiện triệu chứng" type="datetime-local" name="thoi_gian_xuat_hien_trieu_chung" value={form.thoi_gian_xuat_hien_trieu_chung} onChange={handleChange} />

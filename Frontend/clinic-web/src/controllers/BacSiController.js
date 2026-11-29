@@ -49,6 +49,7 @@ export function mapLanKhamDetail(payload) {
     idLanKham: valueOf(d, "idLanKham", "IdLanKham", "id", "Id"),
     idHoSo: valueOf(d, "idHoSo", "IdHoSo") || null,
     maHoSo: valueOf(d, "maHoSo", "MaHoSo", "maHs", "MaHs") || "",
+    appointment: valueOf(d, "appointment", "Appointment") || null,
 
     idBenhNhan: valueOf(patient, "id", "Id") || null,
     hoTen: valueOf(patient, "hoTen", "HoTen") || "",

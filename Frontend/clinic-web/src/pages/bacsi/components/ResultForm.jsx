@@ -43,6 +43,7 @@ import {
 import { deleteThuocInDon, apiDownloadDonThuocPDF, apiDownloadDonThuocTongHopPDF } from "../../../api/DonThuocApi";
 import { exportPdfDVKT } from "../../../api/ThucHienDVKTApi";
 import { exportGiayKetLuanKhamPDF, exportPhieuChiDinhXetNghiemPDF, exportTomTatKhamPDF } from "../../../api/BacSiApi";
+import { formatAppointmentDate, formatAppointmentTime } from "../../../utils/appointmentTime";
 
 const lockedStatuses = new Set(["DA_KHAM", "CHO_THANH_TOAN", "DA_THANH_TOAN", "DA_HUY", "DA_DONG", "DONG"]);
 const reopenableConclusionStatuses = new Set(["DA_KHAM", "DA_DONG", "DONG"]);
@@ -1595,6 +1596,14 @@ function PatientSummary({ selected, readonly, completion, isLoading }) {
             <div className="mt-0.5 truncate text-xs text-slate-500">
               Phòng: {selected.phong?.tenPhong || "---"} · Khu: {selected.khuTiepDon?.tenKhu || "---"} · Đối tượng: {selected.doiTuongThanhToan || "---"}
             </div>
+            {selected.appointment && (
+              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-sky-800">
+                <CalendarDays size={14} aria-hidden="true" />
+                <span className="font-medium">Lịch hẹn liên quan</span>
+                <span className="break-all">{selected.appointment.maDatLich}</span>
+                <span>· {formatAppointmentTime(selected.appointment)}, {formatAppointmentDate(selected.appointment.ngay)}</span>
+              </div>
+            )}
           </div>
         </div>
 

@@ -162,6 +162,18 @@ export const lookupPatientV2 = async (params = {}) => {
   }
 };
 
+export const listAppointmentsV2 = (params) =>
+  requestWithFallback("get", `${TIEP_DON_V2_BASE}/appointments`, { params });
+
+export const createAppointmentV2 = (data) =>
+  requestWithFallback("post", `${TIEP_DON_V2_BASE}/appointments`, { data });
+
+export const getAppointmentV2 = (id) =>
+  requestWithFallback("get", `${TIEP_DON_V2_BASE}/appointments/${id}`);
+
+export const getReceptionEncounterV2 = (id) =>
+  requestWithFallback("get", `${TIEP_DON_V2_BASE}/encounters/${id}/reception`);
+
 export const upsertPatientV2 = async (payload) => {
   try {
     const res = await requestWithFallback("post", `${TIEP_DON_V2_BASE}/patients/upsert`, {
