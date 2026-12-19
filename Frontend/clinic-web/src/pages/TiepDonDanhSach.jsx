@@ -39,27 +39,8 @@ import {
   getReceptionDictionariesV2,
 } from "../api/TiepDonApi";
 import { hasMojibake, normalizeVietnameseText } from "../utils/textCodec";
+import { STATUS_BADGE_CONFIG } from "../utils/receptionStatus";
 import ReceptionAppointments from "./ReceptionAppointments";
-
-const STATUS_BADGE_CONFIG = {
-  MOI_TAO: { label: "Mới tạo", className: "bg-sky-100 text-sky-700" },
-  DA_TIEP_DON: { label: "Đã tiếp đón", className: "bg-cyan-100 text-cyan-700" },
-  CHO_DICH_VU: { label: "Chờ dịch vụ", className: "bg-indigo-100 text-indigo-700" },
-  DICH_VU_NHAP: { label: "Dịch vụ nháp", className: "bg-blue-100 text-blue-700" },
-  CHO_THANH_TOAN: { label: "Chờ thanh toán", className: "bg-violet-100 text-violet-700" },
-  DA_THANH_TOAN: { label: "Đã thanh toán", className: "bg-emerald-100 text-emerald-700" },
-  CHO_CHUYEN_KHU: { label: "Chờ chuyển khu", className: "bg-orange-100 text-orange-700" },
-  DA_NHAN_KHU_MOI: { label: "Đã nhận khu mới", className: "bg-teal-100 text-teal-700" },
-  HUY_CHUYEN_KHU: { label: "Hủy chuyển khu", className: "bg-slate-100 text-slate-700" },
-  CHO_KHAM: { label: "Chờ khám", className: "bg-amber-100 text-amber-700" },
-  DANG_KHAM: { label: "Đang khám", className: "bg-orange-100 text-orange-700" },
-  CHO_CAN_LAM_SANG: { label: "Chờ cận lâm sàng", className: "bg-fuchsia-100 text-fuchsia-700" },
-  CHO_KET_QUA: { label: "Chờ kết quả", className: "bg-purple-100 text-purple-700" },
-  CHO_KET_LUAN: { label: "Chờ kết luận", className: "bg-purple-100 text-purple-700" },
-  DA_KHAM: { label: "Đã khám", className: "bg-emerald-100 text-emerald-700" },
-  DA_DONG: { label: "Đã đóng", className: "bg-slate-100 text-slate-700" },
-  DA_HUY: { label: "Đã hủy", className: "bg-rose-100 text-rose-700" },
-};
 
 const TAB_CONFIG = {
   today: {
@@ -114,6 +95,7 @@ const TIMELINE_ACTION_LABELS = {
   AREA_TRANSFER_CANCELLED: "Hủy yêu cầu chuyển khu",
   CROSS_AREA_RECEIVED: "Nhận chuyển khu liên viện",
   SERVICE_ORDER_DRAFT_SAVED: "Lưu chỉ định",
+  QUEUE_ROOM_ASSIGNED: "Chuyển vào phòng khám",
   SERVICE_ORDER_CONFIRMED: "Xác nhận chỉ định dịch vụ",
   QUEUE_TICKETS_CREATED: "Cấp số thứ tự khám",
   QUEUE_ROOM_CHANGED: "Đổi phòng khám/hàng đợi",
@@ -406,10 +388,10 @@ const getCancelBlockedReason = (status) => {
   return map[status] || "Không thể hủy hồ sơ ở trạng thái hiện tại.";
 };
 
-const getServiceBlockedReason = (status) => {
-  if (status === "DA_HUY") return "Không thể chọn dịch vụ cho hồ sơ đã hủy.";
-  if (status === "DA_DONG" || status === "DA_KHAM") return "Không thể chọn dịch vụ cho hồ sơ hoàn tất.";
-  return "Không thể chọn dịch vụ ở trạng thái hiện tại.";
+const getRoomBlockedReason = (status) => {
+  if (status === "DA_HUY") return "Không thể chọn phòng khám cho hồ sơ đã hủy.";
+  if (status === "DA_DONG" || status === "DA_KHAM") return "Không thể chọn phòng khám cho hồ sơ hoàn tất.";
+  return "Không thể chọn phòng khám ở trạng thái hiện tại.";
 };
 
 const getCancelledReason = (record) =>
@@ -796,23 +778,8 @@ function EncounterList({ initialTab }) {
     }));
   };
 
-  const navigateToService = (record) => {
-    navigate("/tiep-don/chi-dinh", {
-      state: {
-        patient: {
-          idBenhNhan: record?.benhNhan?.idBenhNhan,
-          idHoSo: record?.id,
-          maBn: record?.benhNhan?.maBn,
-          maHs: record?.maHs,
-          hoTen: record?.benhNhan?.hoTen,
-          gioiTinh: record?.benhNhan?.gioiTinh,
-          ngaySinh: record?.benhNhan?.ngaySinh,
-          soDienThoai: record?.benhNhan?.soDienThoai,
-          mucUuTien: record?.mucUuTien,
-          trangThaiHoSo: record?.trangThai,
-        },
-      },
-    });
+  const navigateToRoom = (record) => {
+    navigate(`/tiep-don/chon-phong?encounterId=${record.id}`);
   };
 
   const navigateToForm = (record) => {
@@ -1026,10 +993,10 @@ function EncounterList({ initialTab }) {
     const status = normalizeStatus(row?.trangThai);
     const isCancelledTab = activeTab === "cancelled";
     const isCompletedTab = activeTab === "completed";
-    const canSelectService = !isCancelledTab && !isCompletedTab && !!row?.canSelectService && status !== "DA_HUY" && status !== "DA_KHAM" && status !== "DA_DONG";
+    const canAssignRoom = !isCancelledTab && !isCompletedTab && !!row?.canAssignRoom && status !== "DA_HUY" && status !== "DA_KHAM" && status !== "DA_DONG";
     const canCancelAction = !isCancelledTab && !isCompletedTab && canDelete && !!row?.canCancel;
     const showCancelDisabled = !isCancelledTab && !isCompletedTab && !canCancelAction;
-    const showServiceDisabled = !isCancelledTab && !isCompletedTab && !canSelectService;
+    const showRoomDisabled = !isCancelledTab && !isCompletedTab && !canAssignRoom;
 
     const cancelReason = !canDelete
       ? "Bạn không có quyền hủy tiếp đón."
@@ -1039,11 +1006,11 @@ function EncounterList({ initialTab }) {
       ? "Không thể hủy hồ sơ hoàn tất."
       : getCancelBlockedReason(status);
 
-    const serviceReason = isCancelledTab
+    const roomReason = isCancelledTab
       ? "Hồ sơ đã hủy."
       : isCompletedTab
-      ? "Không thể chọn dịch vụ cho hồ sơ hoàn tất."
-      : getServiceBlockedReason(status);
+      ? "Không thể chọn phòng khám cho hồ sơ hoàn tất."
+      : getRoomBlockedReason(status);
 
     return (
       <div className="flex items-center justify-center gap-1.5">
@@ -1065,13 +1032,13 @@ function EncounterList({ initialTab }) {
           onClick={() => handlePrintExamTicket(row)}
           className="border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
         />
-        {(canSelectService || showServiceDisabled) && (
+        {(canAssignRoom || showRoomDisabled) && (
           <ActionIconButton
-            label={canSelectService ? "Ch\u1ecdn d\u1ecbch v\u1ee5" : serviceReason}
+            label={canAssignRoom ? "Chọn phòng khám" : roomReason}
             icon={<ListChecks size={14} />}
-            onClick={() => navigateToService(row)}
-            disabled={!canSelectService}
-            className={canSelectService ? "border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100" : "border-slate-200 bg-slate-100 text-slate-400"}
+            onClick={() => navigateToRoom(row)}
+            disabled={!canAssignRoom}
+            className={canAssignRoom ? "border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100" : "border-slate-200 bg-slate-100 text-slate-400"}
           />
         )}
         {(canCancelAction || showCancelDisabled) && (
@@ -1132,18 +1099,18 @@ function EncounterList({ initialTab }) {
           className="border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
         />
 
-        {canSelectService && (
+        {canAssignRoom && (
           <ActionIconButton
-            label="Chọn dịch vụ"
+            label="Chọn phòng khám"
             icon={<ListChecks size={14} />}
-            onClick={() => navigateToService(row)}
+            onClick={() => navigateToRoom(row)}
             className="border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100"
           />
         )}
 
-        {showServiceDisabled && (
+        {showRoomDisabled && (
           <ActionIconButton
-            label={serviceReason}
+            label={roomReason}
             icon={<ListChecks size={14} />}
             disabled
             className="border-slate-200 bg-slate-100 text-slate-400"

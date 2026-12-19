@@ -13,6 +13,7 @@ import {
 
 // ===== Pages =====
 import AuthPage from "./pages/AuthPage.jsx";
+import PoliciesPage from "./pages/PoliciesPage";
 import StaffDashboard from "./pages/StaffDashboard.jsx";
 import TaiKhoanCaNhan from "./pages/TaiKhoanCaNhan.jsx";
 import BaoCao from "./pages/BaoCao.jsx";
@@ -25,7 +26,7 @@ import ThucHienDVKT from "./pages/thuchiendvkt/ThucHienDVKT.jsx";
 
 // ===== Tiếp đón =====
 import TiepDon from "./pages/TiepDon.jsx";
-import ChiDinhKham from "./pages/ChiDinhKham.jsx";
+import ChonPhongKham from "./pages/ChonPhongKham.jsx";
 import TiepDonDanhSach from "./pages/TiepDonDanhSach.jsx";
 
 // ===== Thu ngân =====
@@ -54,15 +55,19 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [sessionExpired, setSessionExpired] = useState({ open: false, message: "" });
 
-  // ✅ Đọc userInfo từ localStorage
+  // ✅ Đọc userInfo từ localStorage (và loại bỏ phiên đã hết hạn JWT)
   useEffect(() => {
     const stored = localStorage.getItem("userInfo");
     if (stored) {
       try {
         const user = JSON.parse(stored);
-        setCurrentUser(user);
+        if (hasValidAccessToken(user)) {
+          setCurrentUser(user);
+        } else {
+          clearAuthStorage();
+        }
       } catch {
-        localStorage.removeItem("userInfo");
+        clearAuthStorage();
       }
     }
     setLoading(false);
@@ -113,8 +118,14 @@ export default function App() {
         <Route path="/register" element={<AuthPage onLoginSuccess={setCurrentUser} />} />
 
         {/* ===================== DASHBOARD NHÂN VIÊN ===================== */}
+        <Route element={<RequireLogin user={currentUser} />}>
+          <Route path="/chinh-sach" element={isAdminUser(currentUser) ? <Navigate to="/admin/chinh-sach" replace /> : <PoliciesPage staff />} />
+        </Route>
         <Route path="/dashboard" element={<RequireLogin user={currentUser} />}>
-          <Route index element={<StaffDashboard />} />
+          <Route
+            index
+            element={isAdminUser(currentUser) ? <Navigate to="/admin" replace /> : <StaffDashboard />}
+          />
           <Route path="tai-khoan" element={<TaiKhoanCaNhan />} />
         </Route>
 
@@ -149,7 +160,8 @@ export default function App() {
           <Route path="nhap" element={<TiepDon viewMode="form" />} />
           <Route path="danh-sach" element={<TiepDonDanhSach initialTab="today" />} />
           <Route path="huy" element={<TiepDonDanhSach initialTab="cancelled" />} />
-          <Route path="chi-dinh" element={<ChiDinhKham />} />
+          <Route path="chon-phong" element={<ChonPhongKham />} />
+          <Route path="chi-dinh" element={<ChonPhongKham />} />
         </Route>
 
         {/* ===================== THU NGÂN ===================== */}
@@ -170,9 +182,11 @@ export default function App() {
             <Route index element={<AdminDashboard />} />
             <Route path="users" element={<AdminUserPage />} />
             <Route path="roles" element={<AdminPermissionPage />} />
+            <Route path="chinh-sach" element={<PoliciesPage />} />
             <Route path="logs" element={<OperationsCenterPage />} />
             <Route element={<RequireFeatureView user={currentUser} feature="BAO_CAO" />}>
               <Route path="bao-cao" element={<AdminReportsPage />} />
+              <Route path="du-bao" element={<AdminReportsPage forecast />} />
             </Route>
             <Route path="system" element={<div>Trang cấu hình hệ thống</div>} />
 
@@ -189,8 +203,8 @@ export default function App() {
         <Route
           path="*"
           element={
-            currentUser ? (
-              <Navigate to="/dashboard" replace />
+            currentUser && hasValidAccessToken(currentUser) ? (
+              <Navigate to={isAdminUser(currentUser) ? "/admin" : "/dashboard"} replace />
             ) : (
               <Navigate to="/login" replace />
             )
@@ -242,20 +256,58 @@ function SessionExpiredModal({ message, onConfirm }) {
   );
 }
 
-const hasAccessToken = () =>
-  !!(
-    localStorage.getItem("access_token") ||
-    localStorage.getItem("token") ||
-    localStorage.getItem("jwt") ||
-    sessionStorage.getItem("access_token") ||
-    sessionStorage.getItem("token")
-  );
+const isAdminUser = (user) =>
+  Array.isArray(user?.roles) &&
+  user.roles.some((role) => {
+    const upper = String(role || "").trim().toUpperCase();
+    return upper === "ADMIN" || upper === "QUAN_TRI";
+  });
+
+const clearAuthStorage = () => {
+  [localStorage, sessionStorage].forEach((storage) => {
+    storage.removeItem("access_token");
+    storage.removeItem("token");
+    storage.removeItem("jwt");
+    storage.removeItem("userInfo");
+  });
+};
+
+const isJwtExpired = (token) => {
+  try {
+    const parts = String(token || "").split(".");
+    if (parts.length !== 3) return false;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const payload = JSON.parse(atob(padded));
+    if (typeof payload?.exp !== "number") return false;
+    return payload.exp * 1000 <= Date.now();
+  } catch {
+    return false;
+  }
+};
+
+const readAccessToken = (user) =>
+  localStorage.getItem("access_token") ||
+  localStorage.getItem("token") ||
+  localStorage.getItem("jwt") ||
+  sessionStorage.getItem("access_token") ||
+  sessionStorage.getItem("token") ||
+  user?.accessToken ||
+  user?.token ||
+  "";
+
+const hasValidAccessToken = (user) => {
+  const token = readAccessToken(user);
+  if (!token) return false;
+  if (isJwtExpired(token)) return false;
+  return true;
+};
 
 // =======================================================
 // 🧩 Component bảo vệ route (RequireLogin)
 // =======================================================
 function RequireLogin({ user }) {
-  if (!user || !hasAccessToken()) return <Navigate to="/login" replace />;
+  if (!user || !hasValidAccessToken(user)) return <Navigate to="/login" replace />;
   return <Outlet />;
 }
 
@@ -263,8 +315,8 @@ function RequireLogin({ user }) {
 // 🧩 Component bảo vệ route theo vai trò
 // =======================================================
 function RequireRole({ user, role }) {
-  if (!user || !hasAccessToken()) return <Navigate to="/login" replace />;
-  const hasRole = user.roles?.includes(role);
+  if (!user || !hasValidAccessToken(user)) return <Navigate to="/login" replace />;
+  const hasRole = role === "ADMIN" ? isAdminUser(user) : user.roles?.includes(role);
   if (!hasRole) {
     return (
       <div className="p-8 text-center text-red-500 font-semibold">
@@ -278,7 +330,7 @@ function RequireRole({ user, role }) {
 function RequireFeatureView({ user, feature }) {
   const permission = usePermission(feature);
 
-  if (!user || !hasAccessToken()) return <Navigate to="/login" replace />;
+  if (!user || !hasValidAccessToken(user)) return <Navigate to="/login" replace />;
   if (permission.loading) return <div className="p-8 text-center">Đang kiểm tra quyền...</div>;
   if (!permission.canView) {
     return (

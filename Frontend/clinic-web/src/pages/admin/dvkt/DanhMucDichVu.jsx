@@ -20,6 +20,7 @@ const formatMoney = (n) =>
   new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(
     Number(n || 0)
   );
+const localDay = () => new Date().toLocaleDateString("sv-SE");
 const ymd = (d) => (d ? new Date(d).toISOString().split("T")[0] : "");
 
 // ========== Shared components ==========
@@ -381,6 +382,14 @@ function BangGiaModal({ open, onClose, onSubmit, initial, dichVuOptions, phongOp
   if (!open) return null;
 
   const submit = () => {
+    if (initial && Number(form.donGia) !== Number(initial.donGia) && form.ngayApDung < localDay()) {
+      toast.error("Giá mới phải có hiệu lực từ hôm nay hoặc sau đó.");
+      return;
+    }
+    if (Number(form.donGia) <= 0 || (form.ngayHetHan && form.ngayHetHan < form.ngayApDung)) {
+      toast.error("Đơn giá phải dương và ngày hết hạn không được trước ngày áp dụng.");
+      return;
+    }
     if (!form.idDichVu || !form.idPhong || !form.donGia || !form.ngayApDung) {
       toast.error("Vui lòng nhập đủ Dịch vụ, Phòng, Đơn giá, Ngày áp dụng");
       return;
@@ -405,7 +414,7 @@ function BangGiaModal({ open, onClose, onSubmit, initial, dichVuOptions, phongOp
           {initial ? "Cập nhật giá dịch vụ" : "Thêm giá dịch vụ"}
         </div>
         <div className="text-gray-500 mb-4">
-          Gán giá cho dịch vụ theo phòng, có ngày áp dụng/hết hạn rõ ràng.
+          Khi đổi giá hoặc ngày áp dụng, hệ thống tạo phiên bản mới và giữ nguyên giá cũ. Chứng từ đã thu không thay đổi.
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -449,7 +458,10 @@ function BangGiaModal({ open, onClose, onSubmit, initial, dichVuOptions, phongOp
               min="0"
               className="w-full border rounded-lg px-3 py-2"
               value={form.donGia}
-              onChange={(e) => setForm((f) => ({ ...f, donGia: e.target.value }))}
+              onChange={(e) => setForm((f) => ({
+                ...f, donGia: e.target.value,
+                ngayApDung: initial && f.ngayApDung < localDay() ? localDay() : f.ngayApDung,
+              }))}
             />
           </div>
 
@@ -607,15 +619,23 @@ function BangGiaTab() {
     loadList();
   };
 
-  const colorByDate = (row) => {
-    const today = new Date();
-    const start = new Date(row.ngayApDung);
-    const end = row.ngayHetHan ? new Date(row.ngayHetHan) : null;
-    if (end && end < today) return "bg-rose-50 text-rose-700 border-rose-200";
-    if (start <= today && (!end || end >= today))
-      return "bg-emerald-50 text-emerald-700 border-emerald-200";
-    return "bg-amber-50 text-amber-700 border-amber-200";
-  };
+  const today = localDay();
+  const statuses = useMemo(() => {
+    // API returns effective date and id in descending order.
+    const seen = new Set();
+    const result = new Map();
+    for (const row of rows) {
+      const key = JSON.stringify([row.idDichVu, row.idPhong, row.doiTuongApDung]);
+      if (!row.hoatDong) result.set(row.id, "Ngưng");
+      else if (row.ngayHetHan && ymd(row.ngayHetHan) < today) result.set(row.id, "Hết hạn");
+      else if (ymd(row.ngayApDung) > today) result.set(row.id, "Sắp hiệu lực");
+      else {
+        result.set(row.id, seen.has(key) ? "Giá cũ" : "Đang áp dụng");
+        seen.add(key);
+      }
+    }
+    return result;
+  }, [rows, today]);
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white">
@@ -729,10 +749,10 @@ function BangGiaTab() {
                     <span
                       className={cx(
                         "px-2 py-0.5 text-xs rounded border",
-                        colorByDate(r)
+                        statuses.get(r.id) === "Đang áp dụng" ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-50 text-slate-600 border-slate-200"
                       )}
                     >
-                      {r.hoatDong ? "Hiệu lực / Sắp hiệu lực" : "Ngưng"}
+                      {statuses.get(r.id)}
                     </span>
                   </td>
                   <td className="p-3">

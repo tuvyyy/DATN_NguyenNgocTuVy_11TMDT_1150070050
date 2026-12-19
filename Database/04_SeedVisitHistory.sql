@@ -37,7 +37,9 @@ JOIN dbo.phong_kham p ON p.id=bp.id_phong AND p.hoat_dong=1
 JOIN dbo.khu_tiep_don k ON k.id=p.id_khu_tiep_don AND k.hoat_dong=1
 CROSS APPLY (SELECT TOP 1 id FROM dbo.quay_tiep_don WHERE id_khu_tiep_don=k.id AND hoat_dong=1 ORDER BY id) q
 CROSS APPLY (SELECT TOP 1 id FROM dbo.dich_vu WHERE id_phong=p.id AND hoat_dong=1 ORDER BY id) s
-WHERE EXISTS (SELECT 1 FROM dbo.nguoi_dung_vai_tro ur JOIN dbo.vai_tro r ON r.id=ur.id_vai_tro WHERE ur.id_nguoi_dung=u.id AND r.ten='BAC_SI');
+WHERE EXISTS (SELECT 1 FROM dbo.nguoi_dung_vai_tro ur JOIN dbo.vai_tro r ON r.id=ur.id_vai_tro WHERE ur.id_nguoi_dung=u.id AND r.ten='BAC_SI')
+AND NOT EXISTS (SELECT 1 FROM dbo.nguoi_dung_vai_tro ur JOIN dbo.vai_tro r ON r.id=ur.id_vai_tro
+    WHERE ur.id_nguoi_dung=u.id AND r.ten IN ('TIEP_DON','KY_THUAT_VIEN'));
 DECLARE @PairCount int = (SELECT COUNT(*) FROM @Pairs);
 DECLARE @Diseases TABLE (sequence_no int PRIMARY KEY, disease_id bigint);
 INSERT @Diseases SELECT ROW_NUMBER() OVER (ORDER BY id),id FROM dbo.benh WHERE ma IS NOT NULL AND LTRIM(RTRIM(ma))<>'';

@@ -1,41 +1,48 @@
 // src/api/AdminAuthApi.js
 import axios from "axios";
+import { operationsToken } from "./OperationsApi";
 
 const API_BASE = "https://localhost:7007/api";
+const adminApi = axios.create();
+adminApi.interceptors.request.use((config) => {
+  const token = operationsToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
 
 export const AdminAuthApi = {
   // =========================================================
   // 👤 NGƯỜI DÙNG (đã khớp đúng với /api/nguoidung)
   // =========================================================
   async getAll() {
-    const res = await axios.get(`${API_BASE}/nguoidung`);
+    const res = await adminApi.get(`${API_BASE}/nguoidung`);
     return res.data;
   },
 
   async createUser(payload) {
     // payload gồm: hoTen, tenDangNhap, matKhau, email, soDienThoai, vaiTroIds[]
-    const res = await axios.post(`${API_BASE}/nguoidung`, payload);
+    const res = await adminApi.post(`${API_BASE}/nguoidung`, payload);
     return res.data;
   },
 
   async updateUser(id, payload) {
-    const res = await axios.put(`${API_BASE}/nguoidung/${id}`, payload);
+    const res = await adminApi.put(`${API_BASE}/nguoidung/${id}`, payload);
     return res.data;
   },
 
   // ✅ Vô hiệu hóa tài khoản (BE: DELETE /api/nguoidung/{id})
   async deleteUser(id) {
-    const res = await axios.delete(`${API_BASE}/nguoidung/${id}`);
+    const res = await adminApi.delete(`${API_BASE}/nguoidung/${id}`);
     return res.data;
   },
 async resetPassword(id) {
-  const res = await axios.patch(`${API_BASE}/nguoidung/${id}/reset-password`);
+  const res = await adminApi.patch(`${API_BASE}/nguoidung/${id}/reset-password`);
   return res.data;
 },
 
   // ✅ Kích hoạt tài khoản (BE: PATCH /api/nguoidung/{id}/kich-hoat)
   async enableUser(id) {
-    const res = await axios.patch(`${API_BASE}/nguoidung/${id}/kich-hoat`);
+    const res = await adminApi.patch(`${API_BASE}/nguoidung/${id}/kich-hoat`);
     return res.data;
   },
 
@@ -43,7 +50,7 @@ async resetPassword(id) {
   // 🧩 VAI TRÒ & QUYỀN
   // =========================================================
   async getRoles() {
-    const res = await axios.get(`${API_BASE}/vaitro`);
+    const res = await adminApi.get(`${API_BASE}/vaitro`);
     return res.data;
   },
 
@@ -53,7 +60,7 @@ async resetPassword(id) {
     console.log("📦 Body gửi lên (mảng quyền):", quyenIds);
 
     try {
-      const res = await axios.patch(
+      const res = await adminApi.patch(
         `${API_BASE}/vaitroquyen/${roleId}`,
         quyenIds,
         {

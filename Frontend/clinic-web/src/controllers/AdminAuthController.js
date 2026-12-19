@@ -1,3 +1,4 @@
+import { operationsToken } from "../api/OperationsApi";
 import { toast } from "react-toastify";
 import AdminAuthApi from "../api/AdminAuthApi";
 import axios from "axios";
@@ -165,7 +166,7 @@ async resetPassword(id, fullName = "") {
       const res = await axios.patch(
         `${API_BASE}/vaitroquyen/${roleId}`,
         quyenIds,
-        { headers: { "Content-Type": "application/json" } }
+        { headers: { "Content-Type": "application/json", Authorization: `Bearer ${operationsToken()}` } }
       );
 
       console.log("✅ Server trả về:", res.data);
@@ -188,7 +189,7 @@ async toggleLock(userId, isActive, refresh) {
     console.log("📦 Payload gửi đi:", payload);
 
     const res = await axios.patch(url, payload, {
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${operationsToken()}` },
     });
 
     console.log("✅ Phản hồi từ server:", res.data);

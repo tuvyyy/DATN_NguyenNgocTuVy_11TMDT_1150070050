@@ -56,6 +56,7 @@ export default function ModalKeDonThuoc({
   );
 
   const [donId, setDonId] = useState(null); // để biết là create hay update
+  const [extra,setExtra]=useState({});
   const [ghiChuDon, setGhiChuDon] = useState("");
 
   const [checking, setChecking] = useState(false);
@@ -116,27 +117,12 @@ export default function ModalKeDonThuoc({
           return;
         }
 
+        setExtra({canNangKe:data.canNangKe,nguoiDuaTre:data.nguoiDuaTre,maBaoHiem:data.maBaoHiem,lienHeKe:data.lienHeKe});
         setDonId(data.id || null);
         setGhiChuDon(data.ghiChu || "");
 
         const map = {};
         data.chiTiet.forEach((ct) => {
-          const lanNgay =
-            (ct.sang || 0) +
-              (ct.trua || 0) +
-              (ct.chieu || 0) +
-              (ct.toi || 0) +
-              (ct.khuya || 0) || 1;
-          const soNgay = ct.soNgayUong || data.soNgayUong || 1;
-
-          let slLan = 1;
-          if (lanNgay > 0 && soNgay > 0 && ct.soLuong) {
-            slLan = Math.max(
-              1,
-              Math.round(ct.soLuong / (lanNgay * soNgay))
-            );
-          }
-
           map[ct.idThuoc] = {
             idThuoc: ct.idThuoc,
             ma: ct.maThuoc || ct.idThuoc,
@@ -147,13 +133,12 @@ export default function ModalKeDonThuoc({
             donGia: ct.donGia || 0,
             soLuongTon: ct.soLuongTon || 0,
 
-            soNgay: soNgay,
-            lanNgay,
-            slLan,
-
+            soNgay: ct.soNgayUong || "",
+            ...Object.fromEntries(doseTimes.map(([k])=>[k,ct.loaiTen ? ct[k]||"" : ""])),
+            loaiTen:ct.loaiTen || "",hoatChatKe:ct.hoatChatKe||"",hamLuongKe:ct.hamLuongKe||"",
+            legacy:ct.loaiTen ? null : "Dữ liệu gốc · SL "+ct.soLuong+" · "+doseTimes.map(([k,label])=>label+" "+(ct[k]??"—")).join(", "),
             cachDung: ct.ghiChu || "",
-            thoiDiemDung: "",
-            duongDung: "",
+            duongDung: ct.duongDung || "",
           };
         });
 
@@ -176,6 +161,7 @@ export default function ModalKeDonThuoc({
       setSelectedMap({});
       setDonId(null);
       setGhiChuDon("");
+      setExtra({});
       setCheckResult(null);
       setChecking(false);
       setSaving(false);
@@ -232,18 +218,15 @@ export default function ModalKeDonThuoc({
             row.donVi ||
             row.donViTinh ||
             row.dvt ||
-            row.don_vi ||
-            "Viên",
+            row.don_vi || "",
           donGia:
             row.donGia || row.giaBan || row.price || row.don_gia || 0,
           soLuongTon: row.soLuongTon || row.stock || row.so_luong_ton || 0,
 
-          soNgay: 3,
-          lanNgay: 2,
-          slLan: 1,
+          soNgay: "",
+          loaiTen: "",hoatChatKe:row.hoatChat||"",hamLuongKe:row.hamLuong||"",
 
           cachDung: "",
-          thoiDiemDung: "",
           duongDung: "",
         };
       }
@@ -259,7 +242,7 @@ export default function ModalKeDonThuoc({
       clone[idThuoc] = {
         ...it,
         [field]:
-          field === "soNgay" || field === "lanNgay" || field === "slLan"
+          field === "soNgay" || doseTimes.some(([k])=>k===field)
             ? toInt(value, 0)
             : value,
       };
@@ -269,9 +252,7 @@ export default function ModalKeDonThuoc({
 
   const calcSoLuong = (it) => {
     const soNgay = it.soNgay || 0;
-    const lanNgay = it.lanNgay || 0;
-    const slLan = it.slLan || 0;
-    return soNgay * lanNgay * slLan;
+    return soNgay*doseTimes.reduce((n,[k])=>n+Number(it[k]||0),0);
   };
 
   // ================================
@@ -283,11 +264,9 @@ export default function ModalKeDonThuoc({
       soLuong: calcSoLuong(it),
       donVi: it.donVi,
       dungTich: null,
-      sang: it.lanNgay,
-      trua: 0,
-      chieu: 0,
-      toi: 0,
-      khuya: 0,
+      ...Object.fromEntries(doseTimes.map(([k])=>[k,Number(it[k]||0)])),
+      duongDung:it.duongDung.trim(), loaiTen:it.loaiTen,
+      hoatChatKe:it.hoatChatKe.trim()||null,hamLuongKe:it.hamLuongKe.trim(),
       soNgayUong: it.soNgay,
       ghiChu: it.cachDung,
     }));
@@ -303,6 +282,7 @@ export default function ModalKeDonThuoc({
       idBenhNhan: idBenhNhan,
       idBacSi: idBacSi,
       soNgayUong,
+      ...extra,canNangKe:extra.canNangKe?Number(extra.canNangKe):null,
       ghiChu: ghiChuDon,
       loiDan: ghiChuDon,
       chiTiet,
@@ -331,12 +311,13 @@ export default function ModalKeDonThuoc({
         toast.error(`Thuốc ${it.ten}: Số ngày phải > 0`);
         return false;
       }
-      if (!it.lanNgay || it.lanNgay <= 0) {
-        toast.error(`Thuốc ${it.ten}: Lần/ngày phải > 0`);
+      if(!it.hamLuongKe.trim() || (it.loaiTen==="INN" && !it.hoatChatKe.trim())){
+        toast.error("Cần hàm lượng và tên hoạt chất với thuốc đơn chất. Vui lòng đối chiếu danh mục.");
         return false;
       }
-      if (!it.slLan || it.slLan <= 0) {
-        toast.error(`Thuốc ${it.ten}: SL/lần phải > 0`);
+      if(!it.loaiTen || !it.duongDung?.trim() || !it.donVi?.trim() || it.soNgay>30 ||
+         !calcSoLuong(it) || doseTimes.some(([k])=>it[k]<0)){
+        toast.error("Nhập loại thuốc, đơn vị, đường dùng và liều từng buổi. Đơn thông thường tối đa 30 ngày.");
         return false;
       }
       const qty = calcSoLuong(it);
@@ -387,7 +368,7 @@ export default function ModalKeDonThuoc({
 
     } catch (err) {
       console.error(err);
-      toast.error("Không thể lưu đơn thuốc!");
+      toast.error(err.response?.data?.message || "Không thể lưu đơn thuốc!");
     } finally {
       setChecking(false);
       setSaving(false);
@@ -424,11 +405,6 @@ export default function ModalKeDonThuoc({
 
         {/* FILTER BAR */}
         <div className="flex flex-wrap items-center gap-3 px-6 py-3 border-b border-slate-100 bg-slate-50/50">
-          <select className="h-9 text-xs border border-slate-200 hover:border-slate-300 rounded-lg px-3 bg-white text-slate-700 font-medium focus:ring-2 focus:ring-sky-100 focus:border-[#0077B6] outline-none cursor-pointer transition-all">
-            <option>Thuốc nhà thuốc</option>
-            <option>Thuốc BHYT</option>
-          </select>
-
           <select className="h-9 text-xs border border-slate-200 hover:border-slate-300 rounded-lg px-3 bg-white text-slate-700 font-medium focus:ring-2 focus:ring-sky-100 focus:border-[#0077B6] outline-none cursor-pointer transition-all">
             <option>Phân nhóm thuốc</option>
           </select>
@@ -471,11 +447,18 @@ export default function ModalKeDonThuoc({
             <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700">Lời dặn / ghi chú đơn thuốc</div>
             <input
               className="mt-1 h-8 w-full rounded-lg border border-amber-200/80 bg-white px-3 text-[12px] text-slate-800 outline-none focus:ring-2 focus:ring-amber-200 focus:border-amber-400 transition-all placeholder-slate-400"
-              value={ghiChuDon}
+              name="ghiChuDon" value={ghiChuDon}
               onChange={(e) => setGhiChuDon(e.target.value)}
               placeholder="Có thể nhập đơn trắng nếu phòng không kê thuốc..."
             />
           </label>
+          <div className="grid gap-2 grid-cols-2 lg:grid-cols-4 md:col-span-2">
+            {[["lienHeKe","Số liên hệ (nếu khác)"],["maBaoHiem","Bảo hiểm (nếu có)"],["canNangKe","Dưới 72 tháng · kg"],["nguoiDuaTre","Họ tên người đưa trẻ"]].map(([k,label])=>
+              <label key={k} className="font-semibold text-slate-600">{label}
+                <input className="mt-1 w-full h-8 rounded-lg px-2 border border-slate-200" type={k==="canNangKe"?"number":"text"}
+                  step={k==="canNangKe"?"0.1":undefined} value={extra[k]??""} onChange={e=>setExtra({...extra,[k]:e.target.value})}/>
+              </label>)}
+          </div>
           {duplicateIngredients.length > 0 && (
             <div className="md:col-span-2 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50/40 px-4 py-2.5 font-semibold text-red-700 text-[12px] animate-pulse">
               <AlertTriangle className="h-4 w-4 shrink-0 text-red-500" />
@@ -504,7 +487,7 @@ export default function ModalKeDonThuoc({
                     <tr className="text-[10px] uppercase font-bold tracking-wider text-slate-400">
                       <th className="w-12 px-3 py-2.5 text-center">Chọn</th>
                       <th className="w-20 px-2 py-2.5 text-left">Mã</th>
-                      <th className="px-3 py-2.5 text-left">Tên thuốc - Hàm lượng</th>
+                      <th className="px-3 py-2.5 text-left">Tên thuốc</th>
                       <th className="w-24 px-3 py-2.5 text-right">Đơn giá</th>
                       <th className="w-24 px-3 py-2.5 text-right">Tồn kho</th>
                     </tr>
@@ -590,21 +573,17 @@ export default function ModalKeDonThuoc({
                     <th className="w-10 px-2 py-2.5 text-center">#</th>
                     <th className="px-3 py-2.5 text-left">Tên thuốc - Hàm lượng</th>
                     <th className="w-18 px-1 py-2.5 text-center">Số ngày</th>
-                    <th className="w-18 px-1 py-2.5 text-center">Lần/ngày</th>
-                    <th className="w-18 px-1 py-2.5 text-center">SL/lần</th>
+                    <th className="px-1 py-2.5 text-center">Liều từng buổi</th>
                     <th className="w-20 px-1 py-2.5 text-center">Đơn vị</th>
                     <th className="w-16 px-1 py-2.5 text-center">Số lượng</th>
-                    <th className="w-40 px-1 py-2.5 text-left">Cách dùng</th>
-                    <th className="w-24 px-1 py-2.5 text-center">Thời điểm</th>
-                    <th className="w-24 px-1 py-2.5 text-center">Đường dùng</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {selectedList.map((it, idx) => {
                     const qty = calcSoLuong(it);
                     return (
+                      <React.Fragment key={it.idThuoc}>
                       <tr
-                        key={it.idThuoc}
                         className="hover:bg-slate-50/50 transition-colors duration-150 bg-white"
                       >
                         <td className="px-2 py-2 align-middle text-center font-mono text-[11px] text-slate-400">
@@ -641,37 +620,13 @@ export default function ModalKeDonThuoc({
                         </td>
 
                         <td className="px-1 py-2 align-middle text-center">
-                          <input
-                            type="number"
-                            min={1}
-                            className="w-14 h-8 text-center border border-slate-200 focus:border-[#0077B6] focus:ring-2 focus:ring-sky-100 rounded-lg text-xs font-semibold outline-none transition-all"
-                            value={it.lanNgay ?? ""}
-                            onChange={(e) =>
-                              updateItemField(
-                                it.idThuoc,
-                                "lanNgay",
-                                e.target.value
-                              )
-                            }
-                          />
+                          <div className="flex gap-1">{doseTimes.map(([k,label])=>
+                            <label key={k} className="text-[10px] text-slate-600">{label}
+                              <input className="block w-10 h-8 text-center rounded-lg border" name={k} type="number" min="0" value={it[k]||""}
+                                onChange={e=>updateItemField(it.idThuoc,k,e.target.value)}/>
+                            </label>)}</div>
+                          {it.legacy && <div className="text-amber-800">{it.legacy} · Vui lòng đối chiếu</div>}
                         </td>
-
-                        <td className="px-1 py-2 align-middle text-center">
-                          <input
-                            type="number"
-                            min={1}
-                            className="w-14 h-8 text-center border border-slate-200 focus:border-[#0077B6] focus:ring-2 focus:ring-sky-100 rounded-lg text-xs font-semibold outline-none transition-all"
-                            value={it.slLan ?? ""}
-                            onChange={(e) =>
-                              updateItemField(
-                                it.idThuoc,
-                                "slLan",
-                                e.target.value
-                              )
-                            }
-                          />
-                        </td>
-
                         <td className="px-1 py-2 align-middle text-center">
                           <input
                             className="w-16 h-8 text-center border border-slate-200 focus:border-[#0077B6] focus:ring-2 focus:ring-sky-100 rounded-lg text-xs font-semibold outline-none transition-all"
@@ -690,58 +645,29 @@ export default function ModalKeDonThuoc({
                           {qty}
                         </td>
 
-                        <td className="px-1 py-2 align-middle">
-                          <input
-                            className="w-full h-8 border border-slate-200 focus:border-[#0077B6] focus:ring-2 focus:ring-sky-100 rounded-lg px-2.5 text-xs outline-none transition-all placeholder-slate-400"
-                            placeholder="Ví dụ: Uống sau ăn"
-                            value={it.cachDung || ""}
-                            onChange={(e) =>
-                              updateItemField(
-                                it.idThuoc,
-                                "cachDung",
-                                e.target.value
-                              )
-                            }
-                          />
-                        </td>
-
-                        <td className="px-1 py-2 align-middle text-center">
-                          <input
-                            className="w-full h-8 border border-slate-200 focus:border-[#0077B6] focus:ring-2 focus:ring-sky-100 rounded-lg px-2 text-center text-xs outline-none transition-all placeholder-slate-400"
-                            placeholder="Sáng / Tối..."
-                            value={it.thoiDiemDung || ""}
-                            onChange={(e) =>
-                              updateItemField(
-                                it.idThuoc,
-                                "thoiDiemDung",
-                                e.target.value
-                              )
-                            }
-                          />
-                        </td>
-
-                        <td className="px-1 py-2 align-middle text-center">
-                          <input
-                            className="w-full h-8 border border-slate-200 focus:border-[#0077B6] focus:ring-2 focus:ring-sky-100 rounded-lg px-2 text-center text-xs outline-none transition-all placeholder-slate-400"
-                            placeholder="Uống / Tiêm..."
-                            value={it.duongDung || ""}
-                            onChange={(e) =>
-                              updateItemField(
-                                it.idThuoc,
-                                "duongDung",
-                                e.target.value
-                              )
-                            }
-                          />
-                        </td>
                       </tr>
+                      <tr><td colSpan={6} className="px-3 pb-3 pt-1 bg-slate-50/50">
+                        <div className="grid grid-cols-3 gap-2 text-xs text-slate-700">
+                          <label>Loại thuốc
+                            <select name="loaiTen" className="block w-full h-8 rounded-lg border px-2" value={it.loaiTen} onChange={e=>updateItemField(it.idThuoc,"loaiTen",e.target.value)}>
+                              <option value="">Chọn loại</option><option value="INN">Đơn chất</option><option value="MULTI">Phối hợp</option><option value="BIO">Sinh phẩm</option>
+                            </select>
+                          </label>
+                          {[["hoatChatKe","Hoạt chất (đơn chất)"],["hamLuongKe","Hàm lượng"],["duongDung","Đường dùng"],["cachDung","Hướng dẫn bổ sung"]].map(([k,label])=>
+                            <label key={k} className={k==="cachDung"?"col-span-2":""}>{label}
+                              <input name={k} className="block w-full h-8 border rounded-lg px-2" value={it[k]||""}
+                                onChange={e=>updateItemField(it.idThuoc,k,e.target.value)}/>
+                            </label>)}
+                        </div>
+                      </td></tr>
+                      </React.Fragment>
                     );
                   })}
 
                   {!selectedList.length && (
                     <tr>
                       <td
-                        colSpan={10}
+                        colSpan={6}
                         className="px-4 py-12 text-center text-slate-400 italic"
                       >
                         Chưa chọn thuốc nào. Hãy chọn từ danh sách bên trái.
@@ -819,3 +745,5 @@ export default function ModalKeDonThuoc({
     </div>
   );
 }
+
+const doseTimes=[["sang","Sáng"],["trua","Trưa"],["chieu","Chiều"],["toi","Tối"],["khuya","Khuya"]];

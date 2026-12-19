@@ -32,8 +32,27 @@ public sealed class FeaturePermissionFilter(DACNDbContext db, string feature) : 
         // Consult the current database roles, rather than trusting a possibly stale role claim.
         if (await roles.AnyAsync(x => x.IdVaiTroNavigation != null && (x.IdVaiTroNavigation.Ten == "ADMIN" || x.IdVaiTroNavigation.Ten == "QUAN_TRI"))) return;
         var request = context.HttpContext.Request;
+        // User creation, credentials and role assignment remain administrative operations.
+        if (feature == "NGUOI_DUNG" && !HttpMethods.IsGet(request.Method))
+        {
+            context.Result = new ForbidResult();
+            return;
+        }
+        // Clinical lookups never authorize editing a catalogue or accessing its price history.
+        if (feature == "DANH_MUC" && HttpMethods.IsGet(request.Method)
+            && context.ActionDescriptor.RouteValues["controller"] == "DanhMucDichVu"
+            && context.ActionDescriptor.RouteValues["action"] is "GetGiaHienHanh" or "GetDichVuDropdown" or "GetPhongKhamDropdown"
+            && (await HasPermissionAsync(db, actorId, "KHAM_BENH", "GET") ||
+                await HasPermissionAsync(db, actorId, "TIEP_DON", "GET"))) return;
         var export = request.Path.Value?.Contains("/pdf", StringComparison.OrdinalIgnoreCase) == true
             || request.Path.Value?.Contains("/phieu-thu", StringComparison.OrdinalIgnoreCase) == true;
+        if (!await HasPermissionAsync(db, actorId, feature, export ? "EXPORT" : request.Method.ToUpperInvariant()))
+            context.Result = new ObjectResult(new { message = "Tài khoản không có quyền thực hiện thao tác trong phân hệ này." }) { StatusCode = 403 };
+    }
+
+    internal static async Task<bool> HasPermissionAsync(DACNDbContext db, long actorId, string feature, string operation)
+    {
+        var roles = db.NguoiDungVaiTros.AsNoTracking().Where(x => x.IdNguoiDung == actorId);
         var grants = from mapping in db.VaiTroQuyens.AsNoTracking()
                      join permission in db.Quyens.AsNoTracking() on mapping.IdQuyen equals permission.Id
                      join definition in db.ChucNangs.AsNoTracking() on permission.IdChucNang equals definition.Id
@@ -46,14 +65,14 @@ public sealed class FeaturePermissionFilter(DACNDbContext db, string feature) : 
                          Delete = mapping.Xoa == true && permission.Xoa == true,
                          Export = mapping.Xuat == true && permission.Xuat == true
                      };
-        var allowed = export ? await grants.AnyAsync(x => x.Export) : request.Method.ToUpperInvariant() switch
+        return operation switch
         {
+            "EXPORT" => await grants.AnyAsync(x => x.Export),
             "GET" or "HEAD" => await grants.AnyAsync(x => x.View),
             "POST" => await grants.AnyAsync(x => x.Add),
             "PUT" or "PATCH" => await grants.AnyAsync(x => x.Edit),
             "DELETE" => await grants.AnyAsync(x => x.Delete),
             _ => false
         };
-        if (!allowed) context.Result = new ObjectResult(new { message = "Tài khoản không có quyền thực hiện thao tác trong phân hệ này." }) { StatusCode = 403 };
     }
 }

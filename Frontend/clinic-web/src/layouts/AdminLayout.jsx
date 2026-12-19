@@ -12,7 +12,9 @@ export default function AdminLayout() {
     "/admin/danh-muc-thuoc",
     "/admin/danh-muc-dvkt",
     "/admin/logs",
+    "/admin/chinh-sach",
     "/admin/bao-cao",
+    "/admin/du-bao",
   ];
   const isFixedWorkspace = fixedWorkspacePaths.includes(location.pathname);
 

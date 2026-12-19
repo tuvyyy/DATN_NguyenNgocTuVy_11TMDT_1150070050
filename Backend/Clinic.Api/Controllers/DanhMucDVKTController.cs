@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using Clinic.Api.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Clinic.Api.Data;
@@ -7,6 +9,8 @@ using Clinic.Api.Dtos;
 namespace DACN.Controllers
 {
     [ApiController]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "ADMIN,QUAN_TRI")]
+    [RequireFeature("DANH_MUC")]
     [Route("api/admin/dvkt")]
     public class DanhMucDVKTController : ControllerBase
     {

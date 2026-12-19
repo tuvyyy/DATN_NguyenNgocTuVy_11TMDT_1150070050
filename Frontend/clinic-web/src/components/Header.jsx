@@ -104,19 +104,19 @@ export default function Header({ context }) {
   };
 
   return <>
-    <header ref={rootRef} className="relative z-40 flex h-14 w-full items-center justify-between bg-[#0077b6] px-5 text-white border-b border-white/10 shadow">
+    <header ref={rootRef} className="relative z-40 flex min-h-14 w-full flex-wrap items-center justify-between bg-[#0077b6] px-2 py-1 text-white border-b border-white/10 shadow lg:h-14 lg:flex-nowrap lg:px-5 lg:py-0">
       <button onClick={() => navigate("/dashboard")} className="flex items-center gap-2 rounded px-1.5 py-1 hover:bg-white/10 transition-colors">
         <span className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#0077b6] shadow-sm">
           <FaUserMd size={18} />
         </span>
-        <span className="text-lg font-bold tracking-tight text-white">Bệnh viện Chợ Rẫy</span>
+        <span className="text-lg font-bold tracking-tight text-white"><span className="hidden sm:inline">Phòng khám đa khoa </span>TIUV</span>
       </button>
 
-      <div className="mx-6 flex min-w-[260px] max-w-xl flex-1 items-center rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 transition-all duration-200 focus-within:bg-white focus-within:border-white focus-within:text-slate-900 text-white">
+      <div className="order-last flex min-w-0 basis-full items-center rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 transition-all duration-200 focus-within:bg-white focus-within:border-white focus-within:text-slate-900 text-white lg:order-none lg:mx-6 lg:max-w-xl lg:flex-1">
         <FaSearch className="mr-2 text-white/70 focus-within:text-[#0077b6]" />
         <input 
           placeholder="Tìm kiếm bệnh nhân, hồ sơ, mã khám..." 
-          className="w-full bg-transparent text-sm outline-none placeholder-white/50 text-current" 
+          className="min-w-0 w-full bg-transparent text-sm outline-none placeholder-white/50 text-current"
         />
       </div>
 
@@ -133,7 +133,7 @@ export default function Header({ context }) {
         </Tool>
 
         {panel === "notifications" && (
-          <div className="absolute right-36 top-12 w-[390px] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-700 shadow-xl">
+          <div className="absolute right-2 top-12 w-[390px] max-w-[calc(100vw-16px)] overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-700 shadow-xl sm:right-36">
             <div className="flex items-center justify-between border-b px-4 py-3 bg-slate-50">
               <strong className="text-sm text-slate-900">Thông báo</strong>
               <span className="text-xs font-semibold text-sky-600 bg-sky-50 px-2 py-0.5 rounded-full">{unread} chưa đọc</span>
@@ -162,7 +162,7 @@ export default function Header({ context }) {
         )}
 
         {panel === "system" && (
-          <div className="absolute right-24 top-12 w-72 rounded-xl border border-slate-200 bg-white p-4 text-slate-700 shadow-xl">
+          <div className="absolute right-2 top-12 w-72 rounded-xl border border-slate-200 bg-white p-4 text-slate-700 shadow-xl sm:right-24">
             <strong className="text-sm text-slate-900 font-bold">Trạng thái hệ thống</strong>
             <StatusRow label="API máy chủ" ok={health.api === "online"} value={health.api === "online" ? "Hoạt động" : health.api === "checking" ? "Đang kiểm tra" : "Mất kết nối"} />
             <StatusRow label="Thông báo realtime" ok={health.realtime === "online"} value={health.realtime === "online" ? "Đã kết nối" : "Đang kết nối lại"} />
@@ -172,7 +172,7 @@ export default function Header({ context }) {
         )}
 
         <div className="relative ml-2 border-l border-white/20 pl-3">
-          <button onClick={() => togglePanel("profile")} className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-white/10 transition-colors">
+          <button aria-label={context?.title || userName} onClick={() => togglePanel("profile")} className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-white/10 transition-colors">
             {avatarUrl ? (
               <img src={avatarUrl} alt="Ảnh đại diện" className="h-8 w-8 rounded-full border border-white/20 object-cover" />
             ) : (
@@ -180,7 +180,7 @@ export default function Header({ context }) {
                 <FaUserMd />
               </span>
             )}
-            <span className="max-w-[170px] truncate text-sm font-bold text-white">{context?.title || userName}</span>
+            <span className="hidden max-w-[170px] truncate text-sm font-bold text-white sm:block">{context?.title || userName}</span>
             <FaChevronDown size={10} className={`text-white/60 transition-transform duration-200 ${panel === "profile" ? "rotate-180" : ""}`} />
           </button>
           {panel === "profile" && (

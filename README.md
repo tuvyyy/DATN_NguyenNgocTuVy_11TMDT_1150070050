@@ -214,7 +214,7 @@ Frontend hiện khai báo địa chỉ API local trong mã nguồn, chủ yếu 
 
 ## Thống kê và dự báo lượt khám
 
-Đăng nhập bằng tài khoản quản trị (`ADMIN`), vào **Báo cáo** tại `/admin/bao-cao`. Chọn **Lượt khám và dự báo**. Thiết lập dữ liệu ở cột trái, bấm **Cập nhật báo cáo** để áp dụng; xem kết quả và xuất dữ liệu ở vùng bên phải. Thay đổi chưa áp dụng được ghi rõ và chưa thay thế kết quả đang xem.
+Đăng nhập bằng tài khoản quản trị (`ADMIN`), chọn **Dự báo lượt khám** trên thanh điều hướng hoặc mở `/admin/du-bao`. Thiết lập dữ liệu ở cột trái, bấm **Cập nhật báo cáo** để áp dụng rồi xem kết quả và xuất dữ liệu ở vùng bên phải. Thay đổi chưa áp dụng được ghi rõ và chưa thay thế kết quả đang xem. **Báo cáo bác sĩ** có trang riêng tại `/admin/bao-cao`.
 
 - Thống kê lượt khám theo ngày/tháng, giờ, bác sĩ, chuyên khoa và nhóm mã ICD.
 - Phân tích xu hướng bằng hồi quy tuyến tính.

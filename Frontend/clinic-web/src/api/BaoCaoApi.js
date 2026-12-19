@@ -26,7 +26,7 @@ const getToken = () =>
   sessionStorage.getItem("token") ||
   getTokenFromUserInfo();
 
-const requestWithFallback = async (path, { params, responseType, signal } = {}) => {
+const requestWithFallback = async (path, { method = "get", params, data, responseType, signal } = {}) => {
   const token = getToken();
   if (!token) {
     return {
@@ -39,14 +39,18 @@ const requestWithFallback = async (path, { params, responseType, signal } = {}) 
   let lastError;
   for (const base of API_BASES) {
     try {
-      const response = await axios.get(`${base}${path}`, {
+      const config = {
         params,
         responseType,
         signal,
         headers: { Authorization: `Bearer ${token}` },
-        timeout: responseType === "blob" ? 30000 : 15000,
+        timeout: responseType === "blob" || method !== "get" ? 45000 : 15000,
         validateStatus: () => true,
-      });
+      };
+      const response =
+        method === "get"
+          ? await axios.get(`${base}${path}`, config)
+          : await axios[method](`${base}${path}`, data ?? null, config);
 
       if (responseType !== "blob" && response?.data !== undefined) {
         response.data = deepNormalizeVietnamese(response.data);
@@ -99,6 +103,29 @@ export const exportReportCsv = async ({ type, fromDate, toDate }) => {
   return response;
 };
 
+export const getDoctorReport = async (params, { signal } = {}) => {
+  const response = await requestWithFallback("/api/bao-cao/doctors", { params, signal });
+  if (response.status >= 400) throw new Error(response.data?.message || "Không tải được báo cáo bác sĩ.");
+  return response.data;
+};
+
+export const getDoctorExaminations = async (params, { signal } = {}) => {
+  const response = await requestWithFallback("/api/bao-cao/doctors/examinations", { params, signal });
+  if (response.status >= 400) throw new Error(response.data?.message || "Không tải được báo cáo khám bệnh.");
+  return response.data;
+};
+
+export const exportDoctorReport = async (params) => {
+  const response = await requestWithFallback("/api/bao-cao/doctors/export", { params, responseType: "blob" });
+  if (response.status >= 400) {
+    const body = response.data instanceof Blob ? await response.data.text() : "";
+    let message = "Không xuất được báo cáo bác sĩ.";
+    try { message = JSON.parse(body).message || message; } catch { /* Keep the default export error. */ }
+    throw new Error(message);
+  }
+  return response.data;
+};
+
 export const getVisitAnalytics = async (params, { signal } = {}) => {
   const response = await requestWithFallback("/api/bao-cao/visits", { params, signal });
   if (response.status >= 400) throw new Error(response.data?.message || "Không tải được phân tích lượt khám.");
@@ -109,4 +136,19 @@ export const exportVisitAnalytics = async (params) => {
   const response = await requestWithFallback("/api/bao-cao/visits/export", { params, responseType: "blob" });
   if (response.status >= 400) throw new Error("Không xuất được kết quả phân tích lượt khám.");
   return response;
+};
+
+export const getGoogleSheetStatus = async () => {
+  const response = await requestWithFallback("/api/bao-cao/doctors/google-sheet/status");
+  if (response.status >= 400) throw new Error(response.data?.message || "Không tải được trạng thái Google Sheets.");
+  return response.data;
+};
+
+export const syncDoctorReportToGoogleSheet = async (params) => {
+  const response = await requestWithFallback("/api/bao-cao/doctors/google-sheet/sync", {
+    method: "post",
+    params,
+  });
+  if (response.status >= 400) throw new Error(response.data?.message || "Đồng bộ Google Sheets thất bại.");
+  return response.data;
 };

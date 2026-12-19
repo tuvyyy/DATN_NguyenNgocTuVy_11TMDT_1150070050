@@ -1,6 +1,7 @@
 import axios from "axios";
 
-const API_BASE = "https://localhost:7007/api/ktv/dvkt";
+const API_ROOT = "https://localhost:7007/api";
+const API_BASE = `${API_ROOT}/ktv/dvkt`;
 
 // Lấy token tự động
 const getToken = () =>
@@ -163,12 +164,10 @@ export const getLogsDVKT = async (idChiDinh) => {
    14) EXPORT PDF DVKT
 ===================================================== */
 export const exportPdfDVKT = async (id) => {
-  const token = getToken();
-
   const res = await axios.get(
-    `${API_BASE}/pdf/${id}`,
+    `${API_ROOT}/pdf/dvkt/${id}`,
     {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: authHeader(),
       responseType: "blob"
     }
   );

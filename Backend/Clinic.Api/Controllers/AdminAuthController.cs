@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Clinic.Api.Data;
 using Clinic.Api.Dtos;
 using Clinic.Api.Models;
@@ -11,6 +12,7 @@ using System.Text;
 namespace Clinic.Api.Controllers
 {
     [ApiController]
+    [RequireFeature("NGUOI_DUNG")]
     [Route("api/users")]
     public class AdminAuthController : ControllerBase
     {
@@ -149,6 +151,7 @@ namespace Clinic.Api.Controllers
         [HttpPut("{id}")]
         public async Task<IActionResult> UpdateUser(long id, [FromBody] UserUpdateDto dto)
         {
+            if (id == User.ActorId() && dto.HoatDong == false) return Forbid();
             var user = await _db.NguoiDungs.FindAsync(id);
             if (user == null)
                 return NotFound(new { message = "Không tìm thấy người dùng." });
@@ -171,6 +174,7 @@ namespace Clinic.Api.Controllers
         [HttpPatch("{id}/lock")]
         public async Task<IActionResult> LockUser(long id, [FromBody] UserLockDto dto)
         {
+            if (id == User.ActorId() && dto.Khoa) return Forbid();
             var user = await _db.NguoiDungs.FindAsync(id);
             if (user == null)
                 return NotFound(new { message = "Không tìm thấy người dùng." });
@@ -217,6 +221,7 @@ namespace Clinic.Api.Controllers
         [HttpPatch("{id}/roles")]
         public async Task<IActionResult> UpdateUserRoles(long id, [FromBody] List<string> roles)
         {
+            if (id == User.ActorId()) return Forbid();
             var user = await _db.NguoiDungs.FindAsync(id);
             if (user == null)
                 return NotFound(new { message = "Không tìm thấy người dùng." });
@@ -249,6 +254,7 @@ namespace Clinic.Api.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> DeleteUser(long id)
         {
+            if (id == User.ActorId()) return Forbid();
             var user = await _db.NguoiDungs.FindAsync(id);
             if (user == null)
                 return NotFound(new { message = "Không tìm thấy người dùng." });

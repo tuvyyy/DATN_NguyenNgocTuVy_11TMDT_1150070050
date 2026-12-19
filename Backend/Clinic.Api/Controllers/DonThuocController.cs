@@ -5,9 +5,8 @@ using Clinic.Api.Dtos;
 using Clinic.Api.Models;
 using Clinic.Api.Services;
 using Microsoft.AspNetCore.Authorization;
-using System.Globalization;
 using System.Security.Claims;
-using System.Text;
+using static Clinic.Api.Services.MedicineCategory;
 using System.Text.RegularExpressions;
 
 namespace Clinic.Api.Controllers
@@ -33,6 +32,34 @@ namespace Clinic.Api.Controllers
         // ==========================================================
         // 1) API CHECK ĐƠN THUỐC (dùng trước khi nhấn "Lưu")
         // ==========================================================
+        private async Task<IActionResult?> CheckForm(DonThuocCreateDto dto,DateTime? date)
+        {
+            if(dto.ChiTiet.Count==0)return null;
+            var patient=await _db.LanKhams.Where(x=>x.Id==dto.IdLanKham).Select(x=>x.IdBenhNhanNavigation).FirstOrDefaultAsync();
+            if(patient==null || date==null)return BadRequest(new{message="Thiếu người bệnh hoặc ngày kê."});
+            if(dto.NguoiDuaTre?.Length>120 || dto.MaBaoHiem?.Length>30 || dto.LienHeKe?.Length>30 ||
+                dto.ChiTiet.Any(r=>r.DuongDung?.Length>80 || r.LoaiTen?.Length>12))
+                return BadRequest(new{message="Thông tin đơn vượt độ dài cho phép."});
+            if(patient.NgaySinh is DateOnly birth && FormRules.Months(birth,DateOnly.FromDateTime(date.Value))<72 &&
+                (!(dto.CanNangKe>0)||string.IsNullOrWhiteSpace(dto.NguoiDuaTre)))
+                return BadRequest(new{message="Trẻ dưới 72 tháng cần cân nặng và họ tên người đưa trẻ."});
+            var ids=dto.ChiTiet.Select(x=>x.IdThuoc).ToArray();
+            var drugs=await _db.Thuocs.Include(t=>t.IdNhomNavigation).Where(x=>ids.Contains(x.Id)).ToListAsync();
+            foreach(var r in dto.ChiTiet){
+                var t=drugs.FirstOrDefault(x=>x.Id==r.IdThuoc);
+                if(t==null)return BadRequest(new{message="Không tìm thấy thuốc."});
+                if(r.HoatChatKe?.Length>250 || r.HamLuongKe?.Length>120 || r.SoLuong is null or <=0)
+                    return BadRequest(new{message="Kiểm tra thông tin và số lượng thuốc."});
+                // Legacy clients may save incomplete records, but never release them as prescriptions.
+                if(r.LoaiTen==null && r.DuongDung==null)continue;
+                if(!FormRules.Complete(new(){IdThuocNavigation=t,LoaiTen=r.LoaiTen,HoatChatKe=r.HoatChatKe,HamLuongKe=r.HamLuongKe,
+                    DonVi=r.DonVi,DuongDung=r.DuongDung,SoNgayUong=r.SoNgayUong,SoLuong=r.SoLuong,Sang=r.Sang,Trua=r.Trua,Chieu=r.Chieu,Toi=r.Toi,Khuya=r.Khuya}))
+                    return BadRequest(new{message="Cần kiểm tra loại thuốc, hoạt chất, hàm lượng và số lượng theo liều từng buổi."});
+            }
+            if(drugs.Any(FormRules.Restricted))return BadRequest(new{message="Không hỗ trợ thuốc kiểm soát đặc biệt trên mẫu này."});
+            return null;
+        }
+
         [HttpPost("check")]
         [Authorize]
         public async Task<IActionResult> CheckDon([FromBody] DonThuocCreateDto dto)
@@ -74,6 +101,7 @@ namespace Clinic.Api.Controllers
             // 2. Lấy thông tin LẦN KHÁM để đảm bảo FK đúng
             var lanKham = await _db.LanKhams
                 .AsNoTracking()
+                .Include(x => x.IdHoSoNavigation)
                 .FirstOrDefaultAsync(x => x.Id == dto.IdLanKham);
 
             if (lanKham == null)
@@ -86,6 +114,9 @@ namespace Clinic.Api.Controllers
             if (permissionError != null)
                 return permissionError;
 
+            if (lanKham.IdHoSo.HasValue && (!lanKham.IdBenhNhan.HasValue || lanKham.IdBenhNhan != lanKham.IdHoSoNavigation?.IdBenhNhan))
+                return Conflict(new { state = "PATIENT_LINK_MISMATCH", message = "Lượt khám và hồ sơ phải cùng người bệnh." });
+
             var exists = await _db.DonThuocs.AnyAsync(x => x.IdLanKham == dto.IdLanKham);
             if (exists)
                 return BadRequest(new { message = "Lần khám đã có đơn thuốc, vui lòng cập nhật đơn hiện có." });
@@ -94,6 +125,9 @@ namespace Clinic.Api.Controllers
             var idBenhNhan = lanKham.IdBenhNhan;
             var idBacSi = lanKham.IdBacSi ?? GetCurrentUserId() ?? dto.IdBacSi;
 
+            if(dto.IdBenhNhan>0 && dto.IdBenhNhan!=idBenhNhan)return BadRequest(new {message="Sai người bệnh."});
+            var invalid=await CheckForm(dto,DateTime.Now);
+            if(invalid!=null)return invalid;
             // Double-check bệnh nhân có tồn tại trong bảng benh_nhan
             var benhNhanExists = await _db.BenhNhans
                 .AsNoTracking()
@@ -106,14 +140,15 @@ namespace Clinic.Api.Controllers
 
             try
             {
-                // 3. Tạo đơn thuốc (DÙ FE GỬI idBenhNhan GÌ THÌ CŨNG BỎ QUA,
-                //    CHỈ DÙNG id lấy từ LanKham)
                 var don = new DonThuoc
                 {
                     IdLanKham = lanKham.Id,
                     IdBenhNhan = idBenhNhan,
                     IdBacSi = idBacSi,
                     NgayKe = DateTime.Now,
+                    MaDonIn=FormRules.NewCode(HttpContext.RequestServices.GetRequiredService<IConfiguration>()["Clinic:FacilityCode"]),
+                    NguoiDuaTre=dto.NguoiDuaTre, CanNangKe=dto.CanNangKe,
+                    MaBaoHiem=dto.MaBaoHiem, LienHeKe=dto.LienHeKe,
                     SoNgayUong = dto.SoNgayUong,
                     GhiChu = NormalizePrescriptionNote(dto)
                 };
@@ -137,6 +172,8 @@ namespace Clinic.Api.Controllers
                         IdThuoc = ct.IdThuoc,
                         SoLuong = ct.SoLuong,
                         DonVi = ct.DonVi,
+                        LoaiTen=ct.LoaiTen, DuongDung=ct.DuongDung,
+                        TenThuocKe=t.Ten,HoatChatKe=ct.HoatChatKe?.Trim()??t.HoatChat,HamLuongKe=ct.HamLuongKe?.Trim()??t.HamLuong,
                         DungTich = ct.DungTich,
                         Sang = ct.Sang,
                         Trua = ct.Trua,
@@ -203,6 +240,10 @@ namespace Clinic.Api.Controllers
             var permissionError = await EnsureCanTouchPrescription(don.IdLanKhamNavigation, don.IdBacSi, "sua");
             if (permissionError != null)
                 return permissionError;
+            if(dto.IdLanKham!=don.IdLanKham || dto.IdBenhNhan>0 && dto.IdBenhNhan!=don.IdBenhNhan)
+                return BadRequest(new {message="Sai lượt hoặc người bệnh."});
+            var invalid=await CheckForm(dto,don.NgayKe);
+            if(invalid!=null)return invalid;
 
             if (await HasFinanciallyLockedMedicineItems(id))
                 return Conflict(new { state = "PRESCRIPTION_ALREADY_IN_INVOICE", message = "Đơn thuốc đã được đưa vào hóa đơn, không thể cập nhật trực tiếp. Vui lòng hủy/lập lại hóa đơn theo quy trình điều chỉnh." });
@@ -256,6 +297,8 @@ namespace Clinic.Api.Controllers
                         IdThuoc = ct.IdThuoc,
                         SoLuong = ct.SoLuong,
                         DonVi = ct.DonVi,
+                        LoaiTen=ct.LoaiTen, DuongDung=ct.DuongDung,
+                        TenThuocKe=t.Ten,HoatChatKe=ct.HoatChatKe?.Trim()??t.HoatChat,HamLuongKe=ct.HamLuongKe?.Trim()??t.HamLuong,
                         DungTich = ct.DungTich,
                         Sang = ct.Sang,
                         Trua = ct.Trua,
@@ -268,6 +311,8 @@ namespace Clinic.Api.Controllers
                 }
 
                 don.TongTien = tongTien;
+                don.NguoiDuaTre=dto.NguoiDuaTre; don.CanNangKe=dto.CanNangKe;
+                don.MaBaoHiem=dto.MaBaoHiem; don.LienHeKe=dto.LienHeKe;
                 don.GhiChu = NormalizePrescriptionNote(dto);
                 don.SoNgayUong = dto.SoNgayUong;
 
@@ -395,6 +440,9 @@ namespace Clinic.Api.Controllers
         {
             try
             {
+                var visit = await _db.LanKhams.AsNoTracking().SingleOrDefaultAsync(x => x.Id == idLanKham);
+                if (visit == null || await EnsureCanTouchPrescription(visit, visit.IdBacSi, "xem") != null)
+                    return Forbid();
                 // ⭐ LẤY ĐƠN MỚI NHẤT THEO LẦN KHÁM
                 var don = await _db.DonThuocs
                     .AsNoTracking()
@@ -402,7 +450,8 @@ namespace Clinic.Api.Controllers
                         .ThenInclude(x => x!.IdPhongNavigation)
                     .Include(x => x.IdLanKhamNavigation)
                         .ThenInclude(x => x!.IdBenhNavigation)
-                    .Include(x => x.IdBacSiNavigation)
+                    .Include(x => x.IdBacSiNavigation).Include(x=>x.IdBenhNhanNavigation)
+                    .Include(x => x.IdLanKhamNavigation).ThenInclude(x=>x!.IdHoSoNavigation)
                     .Where(x => x.IdLanKham == idLanKham)
                     .OrderByDescending(x => x.Id)   // ⭐ VERY IMPORTANT
                     .FirstOrDefaultAsync();
@@ -422,11 +471,12 @@ namespace Clinic.Api.Controllers
                 var paidIds = await GetPaidMedicineDetailIds(detailIds);
                 var lockedIds = await GetLockedMedicineDetailIds(detailIds);
                 var latestPaper = await GetLatestConclusionPaper(idLanKham);
+                var printIssues=new ClinicalForms(HttpContext.RequestServices.GetRequiredService<IConfiguration>()).CheckPrescription(don,chiTiet.ToArray()).Errors;
 
                 var result = new
                 {
                     don.Id,
-                    don.NgayKe,
+                    don.NgayKe,don.NguoiDuaTre,don.CanNangKe,don.MaBaoHiem,don.LienHeKe,
                     don.SoNgayUong,
                     don.GhiChu,
                     BacSi = BuildDoctorDto(don.IdBacSiNavigation),
@@ -438,7 +488,7 @@ namespace Clinic.Api.Controllers
                     BenhKemTheo = don.IdLanKhamNavigation?.BenhKemTheo,
                     NgayHen = latestPaper?.NgayHen,
                     CanEdit = !IsVisitLocked(don.IdLanKhamNavigation?.TrangThai) && !lockedIds.Any(),
-                    CanPrint = IsVisitConcluded(don.IdLanKhamNavigation?.TrangThai),
+                    CanPrint = printIssues.Count==0, PrintIssues=printIssues, IdLanKham=don.IdLanKham,
                     ChiTiet = chiTiet.Select(x => new
                     {
                         x.Id,
@@ -454,7 +504,9 @@ namespace Clinic.Api.Controllers
                         DaLapHoaDon = lockedIds.Contains(x.Id),
                         CanEdit = !lockedIds.Contains(x.Id) && !IsVisitLocked(don.IdLanKhamNavigation?.TrangThai),
                         x.SoLuong,
-                        x.DonVi,
+                        x.DonVi,x.DuongDung,x.LoaiTen,
+                        HoatChatKe=x.HoatChatKe??x.IdThuocNavigation?.HoatChat,
+                        HamLuongKe=x.HamLuongKe??x.IdThuocNavigation?.HamLuong,
                         x.DungTich,
                         x.Sang,
                         x.Trua,
@@ -490,7 +542,11 @@ namespace Clinic.Api.Controllers
             if (current == null)
                 return NotFound(new { message = "Không tìm thấy lần khám." });
 
+            if (await EnsureCanTouchPrescription(current, current.IdBacSi, "xem") != null) return Forbid();
+            var actor = User.ActorId();
+            var crossDoctor = await HasCrossDoctorEditPermission(actor);
             var visitQuery = _db.LanKhams
+                .Where(x => crossDoctor || x.IdBacSi == actor || x.Id == current.Id)
                 .AsNoTracking()
                 .Include(x => x.IdPhongNavigation)
                 .Include(x => x.IdBacSiNavigation)
@@ -815,6 +871,8 @@ namespace Clinic.Api.Controllers
                 return BadRequest(new { message = "Không thể sửa đơn thuốc của bác sĩ khác nếu chưa có quyền liên khoa." });
             }
 
+            if (!ownerId.HasValue && lanKham?.IdPhong == null && !await HasCrossDoctorEditPermission(actorId.Value))
+                return Forbid();
             if (!ownerId.HasValue && lanKham?.IdPhong.HasValue == true)
             {
                 var doctorInRoom = await _db.BacSiPhongs
@@ -1032,20 +1090,6 @@ namespace Clinic.Api.Controllers
             return normalized is "DA_KHAM" or "DA_DONG" or "DONG" or "DA_HUY" or "HUY";
         }
 
-        private static string GetMedicineCategory(Thuoc? thuoc)
-        {
-            var raw = (thuoc?.LoaiThuoc ?? thuoc?.IdNhomNavigation?.Ten ?? string.Empty).Trim();
-            var normalized = NormalizeKey(raw);
-
-            if (normalized.Contains("BHYT")) return "BHYT";
-            if (normalized.Contains("GAY NGHIEN") || normalized.Contains("NGHIEN")) return "Gây nghiện";
-            if (normalized.Contains("HUONG THAN") || normalized.Contains("TAM THAN")) return "Hướng thần";
-            if (normalized.Contains("MUA NGOAI") || normalized.Contains("NGOAI")) return "Mua ngoài";
-            if (normalized.Contains("TU PHI") || normalized.Contains("DICH VU")) return "Tự phí";
-
-            return string.IsNullOrWhiteSpace(raw) ? "Tự phí" : raw;
-        }
-
         private static string GetHoatChatLabel(Thuoc? thuoc)
         {
             if (thuoc == null) return string.Empty;
@@ -1061,22 +1105,6 @@ namespace Clinic.Api.Controllers
             if (string.IsNullOrWhiteSpace(value)) return null;
             var match = Regex.Match(value, @"(?:ho[aạ]t\s*ch[aấ]t|active\s*ingredient)\s*[:=\-]\s*(.+)", RegexOptions.IgnoreCase);
             return match.Success ? match.Groups[1].Value.Trim() : null;
-        }
-
-        private static string NormalizeKey(string? value)
-        {
-            if (string.IsNullOrWhiteSpace(value)) return string.Empty;
-            var normalized = value.Normalize(NormalizationForm.FormD);
-            var builder = new StringBuilder();
-            foreach (var ch in normalized)
-            {
-                if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark)
-                    builder.Append(ch);
-            }
-
-            var text = builder.ToString().Normalize(NormalizationForm.FormC).ToUpperInvariant();
-            text = Regex.Replace(text, @"[^A-Z0-9]+", " ").Trim();
-            return text;
         }
 
         private static string NormalizeStatus(string? status)

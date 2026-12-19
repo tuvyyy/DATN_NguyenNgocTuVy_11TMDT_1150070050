@@ -1,9 +1,15 @@
+import { operationsToken } from "./OperationsApi";
 // src/api/DanhMucThuocApi.js
 import axios from "axios";
 
 const api = axios.create({
   baseURL: "https://localhost:7007/api/DanhMucThuoc",
   headers: { "Content-Type": "application/json" },
+});
+api.interceptors.request.use((config) => {
+  const token = operationsToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
 });
 
 // ===== Nhóm thuốc =====

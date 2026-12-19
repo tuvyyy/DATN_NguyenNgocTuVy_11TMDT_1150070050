@@ -65,10 +65,14 @@ export function updateThuocInDon(idChiTiet, dto) {
 }
 
 // Tải PDF đơn thuốc
-export function apiDownloadDonThuocPDF(idDon) {
-  return http.get(`/api/pdf/donthuoc/${idDon}`, {
-    responseType: "blob",
-  });
+export async function apiDownloadDonThuocPDF(idDon,draft=false) {
+  const res=await http.get(`/api/pdf/donthuoc/${idDon}`,{params:{draft},responseType:"blob",validateStatus:()=>true});
+  if(res.status>=400){
+    let message;
+    try{ message=JSON.parse(await res.data.text()).message; }catch{}
+    throw new Error(message||"Không thể in đơn thuốc của lượt này.");
+  }
+  return res;
 }
 
 export function apiDownloadDonThuocTongHopPDF(idLanKham) {

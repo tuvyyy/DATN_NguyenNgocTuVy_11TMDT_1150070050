@@ -1,4 +1,5 @@
 using Clinic.Api.Data;
+using Clinic.Api.Models;
 using Microsoft.EntityFrameworkCore;
 using System.Globalization;
 using System.Text;
@@ -13,9 +14,13 @@ namespace Clinic.Api.Services
     {
         private readonly DACNDbContext _db;
 
-        public PricingService(DACNDbContext db)
+        private readonly TimeProvider _clock;
+        internal DateTime LocalNow => _clock.GetLocalNow().DateTime;
+
+        public PricingService(DACNDbContext db, TimeProvider? clock = null)
         {
             _db = db;
+            _clock = clock ?? TimeProvider.System;
         }
 
         /// <summary>
@@ -29,29 +34,69 @@ namespace Clinic.Api.Services
 
         public async Task<decimal?> GetCurrentPriceAsync(long idDichVu, long? idPhong, string? doiTuongThanhToan)
         {
-            var today = DateOnly.FromDateTime(DateTime.Now);
-            var targetKeys = BuildPriceObjectKeys(doiTuongThanhToan);
-
-            var prices = await _db.DichVuGia
-                .Where(g => g.IdDichVu == idDichVu
-                            && g.HoatDong == true
-                            && (g.IdPhong == null || (idPhong.HasValue && g.IdPhong == idPhong.Value))
-                            && (g.NgayApDung == default || g.NgayApDung <= today)
-                            && (g.NgayHetHan == null || g.NgayHetHan >= today))
+            var prices = await ActivePriceRows().AsNoTracking()
+                .Where(g => g.IdDichVu == idDichVu && (g.IdPhong == null || g.IdPhong == idPhong))
                 .OrderByDescending(g => g.IdPhong == idPhong)
-                .ThenByDescending(g => g.NgayApDung)
+                .ThenByDescending(g => g.NgayApDung).ThenByDescending(g => g.Id)
                 .ToListAsync();
 
-            if (prices.Count == 0) return null;
+            return ResolveCurrentPrice(prices, idPhong, BuildPriceObjectKeys(doiTuongThanhToan));
+        }
 
+        public sealed record RoomServicePrice(long Id, string Ma, string? Ten, decimal? DonGia);
+
+        public async Task<Dictionary<int, RoomServicePrice[]>> GetCurrentPricesForRoomsAsync(
+            int[] roomIds, string? doiTuongThanhToan)
+        {
+            if (roomIds.Length == 0) return new();
+
+            var services = await _db.DichVus.AsNoTracking()
+                .Where(service => service.HoatDong == true && service.IdPhong.HasValue &&
+                    roomIds.Contains(service.IdPhong.Value))
+                .OrderBy(service => service.Ten)
+                .ThenBy(service => service.Id)
+                .Select(service => new { service.Id, service.Ma, service.Ten, IdPhong = service.IdPhong!.Value })
+                .ToListAsync();
+            if (services.Count == 0) return new();
+
+            var serviceIds = services.Select(service => service.Id).ToArray();
+            var priceRows = await ActivePriceRows().AsNoTracking()
+                .Where(price => price.IdDichVu.HasValue && serviceIds.Contains(price.IdDichVu.Value) &&
+                    (price.IdPhong == null || roomIds.Contains(price.IdPhong.Value)))
+                .OrderByDescending(price => price.NgayApDung).ThenByDescending(price => price.Id)
+                .ToListAsync();
+            var pricesByService = priceRows.ToLookup(price => price.IdDichVu);
+            var targetKeys = BuildPriceObjectKeys(doiTuongThanhToan);
+
+            return services.GroupBy(service => service.IdPhong).ToDictionary(
+                group => group.Key,
+                group => group.Select(service => new RoomServicePrice(service.Id, service.Ma, service.Ten,
+                    ResolveCurrentPrice(
+                        pricesByService[service.Id].Where(price => price.IdPhong == null || price.IdPhong == service.IdPhong),
+                        service.IdPhong, targetKeys))).ToArray());
+        }
+
+        private IQueryable<DichVuGium> ActivePriceRows()
+        {
+            var today = DateOnly.FromDateTime(LocalNow);
+            return _db.DichVuGia.Where(price => price.HoatDong == true &&
+                (price.NgayApDung == default || price.NgayApDung <= today) &&
+                (price.NgayHetHan == null || price.NgayHetHan >= today));
+        }
+
+        private static decimal? ResolveCurrentPrice(
+            IEnumerable<DichVuGium> prices, long? idPhong, HashSet<string> targetKeys)
+        {
+            // Không dùng giá bảo hiểm cũ kể cả khi không tìm thấy giá theo đối tượng.
+            var eligible = prices.Where(p => !IsInsurancePrice(p.DoiTuongApDung)).ToArray();
             decimal? Pick(bool roomOnly, bool objectSpecific)
             {
-                var price = prices
+                var price = eligible
                     .Where(g => roomOnly ? g.IdPhong == idPhong : g.IdPhong == null)
                     .Where(g => objectSpecific
                         ? PriceObjectMatches(g.DoiTuongApDung, targetKeys)
                         : IsGenericPriceObject(g.DoiTuongApDung))
-                    .OrderByDescending(g => g.NgayApDung)
+                    .OrderByDescending(g => g.NgayApDung).ThenByDescending(g => g.Id)
                     .Select(g => (decimal?)g.DonGia)
                     .FirstOrDefault();
 
@@ -67,13 +112,19 @@ namespace Clinic.Api.Services
             if (Pick(roomOnly: false, objectSpecific: false) is { } commonGeneric)
                 return commonGeneric;
 
-            var fallback = prices
+            var fallback = eligible
                 .OrderByDescending(g => g.IdPhong == idPhong)
-                .ThenByDescending(g => g.NgayApDung)
+                .ThenByDescending(g => g.NgayApDung).ThenByDescending(g => g.Id)
                 .Select(g => (decimal?)g.DonGia)
                 .FirstOrDefault();
 
             return fallback.HasValue && fallback.Value > 0 ? fallback : null;
+        }
+
+        public static bool IsInsurancePrice(string? value)
+        {
+            var key = NormalizePriceObject(value);
+            return key.Contains("bhyt") || key.Contains("baohiem");
         }
 
         private static HashSet<string> BuildPriceObjectKeys(string? doiTuongThanhToan)
@@ -83,11 +134,7 @@ namespace Clinic.Api.Services
             if (string.IsNullOrWhiteSpace(key)) return keys;
 
             keys.Add(key);
-            if (key.Contains("bhyt") || key.Contains("baohiem"))
-            {
-                keys.UnionWith(new[] { "bhyt", "baohiemyte", "baohiem" });
-            }
-            else if (key.Contains("tuphi") || key.Contains("tutuc"))
+            if (key.Contains("tuphi") || key.Contains("tutuc"))
             {
                 keys.UnionWith(new[] { "tuphi", "tutuc", "vienphi" });
             }
@@ -138,14 +185,14 @@ namespace Clinic.Api.Services
         /// </summary>
         public async Task<List<PricingItem>> GetAllActivePricesAsync(long idDichVu)
         {
-            var today = DateOnly.FromDateTime(DateTime.Now);
+            var today = DateOnly.FromDateTime(LocalNow);
 
             var list = await _db.DichVuGia
                 .Where(g => g.IdDichVu == idDichVu
                             && g.HoatDong == true
                             && (g.NgayApDung == default || g.NgayApDung <= today)
                             && (g.NgayHetHan == null || g.NgayHetHan >= today))
-                .OrderByDescending(g => g.NgayApDung)
+                .OrderByDescending(g => g.NgayApDung).ThenByDescending(g => g.Id)
                 .Select(g => new PricingItem
                 {
                     Id = g.Id,

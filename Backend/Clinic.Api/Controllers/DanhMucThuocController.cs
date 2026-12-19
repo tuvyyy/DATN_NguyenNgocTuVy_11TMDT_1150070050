@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -6,10 +7,12 @@ using Microsoft.EntityFrameworkCore;
 using Clinic.Api.Data;
 using Clinic.Api.Models;
 using Clinic.Api.Dtos;
+using Clinic.Api.Services;
 
 namespace Clinic.Api.Controllers
 {
     [ApiController]
+    [RequireFeature("DANH_MUC")]
     [Route("api/[controller]")]
     public class DanhMucThuocController : ControllerBase
     {
@@ -270,6 +273,9 @@ namespace Clinic.Api.Controllers
         [HttpPost("thuoc-gia")]
         public async Task<IActionResult> CreateThuocGia([FromBody] ThuocGiaCreateUpdateDto dto)
         {
+            if (PricingService.IsInsurancePrice(dto.DoiTuongApDung))
+                return BadRequest("Đối tượng này không áp dụng tại phòng khám.");
+
             var entity = new ThuocGium
             {
                 IdThuoc = dto.IdThuoc,
@@ -289,6 +295,9 @@ namespace Clinic.Api.Controllers
         [HttpPut("thuoc-gia/{id}")]
         public async Task<IActionResult> UpdateThuocGia(long id, [FromBody] ThuocGiaCreateUpdateDto dto)
         {
+            if (PricingService.IsInsurancePrice(dto.DoiTuongApDung))
+                return BadRequest("Đối tượng này không áp dụng tại phòng khám.");
+
             var entity = await _db.ThuocGia.FindAsync(id);
             if (entity == null)
                 return NotFound("Không tìm thấy giá thuốc.");
@@ -327,6 +336,9 @@ namespace Clinic.Api.Controllers
             var entity = await _db.ThuocGia.FindAsync(id);
             if (entity == null)
                 return NotFound("Không tìm thấy giá thuốc cần kích hoạt.");
+
+            if (PricingService.IsInsurancePrice(entity.DoiTuongApDung))
+                return BadRequest("Đối tượng này không áp dụng tại phòng khám.");
 
             entity.HoatDong = true;
             await _db.SaveChangesAsync();

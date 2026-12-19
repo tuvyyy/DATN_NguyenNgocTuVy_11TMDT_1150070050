@@ -62,10 +62,11 @@ test("the linear trend matches the displayed history and stops before the foreca
   getVisitAnalytics.mockResolvedValue({
     ...predictedReport(),
     monthly: months,
-    trend: { points: months.map(({ month }, i) => ({ month, value: 30.25 + i })) },
+    trend: { intercept: 30.25, slope: 1, rSquared: 0.81, points: months.map(({ month }, i) => ({ month, value: 30.25 + i })) },
   });
   render(<VisitAnalytics canExport />);
   const chart = await screen.findByRole("img", { name: "Lượt khám thực tế và dự báo" });
+  expect(screen.getByText(/y = a \+ bx.*a = 30,25.*b = 1.*R² = 0,81/)).not.toBeNull();
   const readout = name => screen.getByText(name, { selector: ".vr-chart-readout span" }).textContent;
 
   fireEvent.focus(within(chart).getByLabelText("01/2024, Đã ghi nhận: 40 lượt"));
@@ -187,12 +188,36 @@ test("evaluation owns quality metrics, comparisons and its export action", async
   expect(screen.getByText("MAE · Sai lệch trung bình")).not.toBeNull();
   const chart = screen.getByRole("img", { name: "Đối chiếu lượt khám trên tập kiểm tra" });
   expect(chart.querySelectorAll("path")).toHaveLength(3);
+  const errors = screen.getByRole("img", { name: "Biểu đồ sai lệch dự báo theo tháng" });
+  const zero = Number(errors.querySelector(".vr-chart-zero-line").getAttribute("y1"));
+  const positive = within(errors).getByLabelText("11/2024, Thực tế − dự báo: +2 lượt");
+  const negative = within(errors).getByLabelText("12/2024, Thực tế − dự báo: -3 lượt");
+  expect(Number(positive.getAttribute("y")) + Number(positive.getAttribute("height"))).toBeCloseTo(zero);
+  expect(Number(negative.getAttribute("y"))).toBeCloseTo(zero);
+  fireEvent.focus(positive);
+  expect(errors.closest(".vr-chart").querySelector(".vr-chart-readout").textContent).toContain("+2 lượt");
   const table = screen.getByRole("table", { name: "So sánh số lượt theo tháng" });
   expect(within(table).getByText("+2")).not.toBeNull(); expect(within(table).getByText("-3")).not.toBeNull();
   expect(screen.getByText(/Holt-Winters có RMSE cao hơn/)).not.toBeNull();
   expect(screen.getAllByRole("button", { name: "Tải đánh giá" })).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Tải đánh giá" }));
   await waitFor(() => expect(exportVisitAnalytics).toHaveBeenCalledWith(expect.objectContaining({ format: "csv" })));
+});
+
+test("the error chart shows exact agreement and leaves missing values blank", async () => {
+  const forecastReport = predictedReport();
+  forecastReport.forecast.validation = [
+    { month: "2024-11", actual: 8, predicted: 8 },
+    { month: "2024-12", actual: 10, predicted: null },
+  ];
+  getVisitAnalytics.mockResolvedValue(forecastReport);
+  render(<VisitAnalytics canExport />); await loaded();
+  await openTab("Đánh giá mô hình");
+  const chart = screen.getByRole("img", { name: "Biểu đồ sai lệch dự báo theo tháng" });
+  const marker = within(chart).getByLabelText("11/2024, Thực tế − dự báo: 0 lượt");
+  expect(marker.getAttribute("data-sign")).toBe("zero");
+  expect(Number(marker.getAttribute("height"))).toBeGreaterThan(0);
+  expect(chart.querySelectorAll(".vr-chart-column")).toHaveLength(1);
 });
 
 test("zero-aware metric explanations and parameters remain available", async () => {

@@ -13,9 +13,9 @@ import {
   User,
   Wallet,
 } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import Swal from "sweetalert2";
-import { cancelVnpayPending, getBillDetail, getVnpayPaymentUrl } from "../api/ThuNganApi";
+import { cancelExamFee, cancelVnpayPending, getBillDetail, getVnpayPaymentUrl } from "../api/ThuNganApi";
 import { handleConfirmPayment, handlePrintReceipt } from "../controllers/ThuNganController";
 import MainLayout from "../layouts/MainLayout";
 
@@ -30,6 +30,8 @@ const paymentMethods = [
 export default function ThuNganDetail() {
   const { maHoaDon } = useParams();
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const listPath = state?.fromPrescriptions ? "/thu-ngan?view=don-thuoc" : "/thu-ngan";
   const [bill, setBill] = useState(null);
   const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState(false);
@@ -66,9 +68,10 @@ export default function ThuNganDetail() {
     loadBill();
   }, [loadBill]);
 
+  const isCancelled = ["HUY", "DA_HUY", "CANCELED", "CANCELLED"].includes(bill?.trangThai);
   const isPaid = bill?.trangThai === "DA_THANH_TOAN";
   const isPaymentPending = bill?.trangThai === "DANG_THANH_TOAN";
-  const canPay = bill?.canThanhToan !== false && !isPaid && !isPaymentPending;
+  const canPay = !isCancelled && bill?.canThanhToan !== false && !isPaid && !isPaymentPending;
   const details = useMemo(() => bill?.chiTiet || [], [bill]);
 
   const handleVnPay = async () => {
@@ -80,6 +83,35 @@ export default function ThuNganDetail() {
     } catch {
       setPaying(false);
       Swal.fire("Không thể tạo thanh toán VNPay", "Vui lòng thử lại hoặc chọn phương thức khác.", "error");
+    }
+  };
+
+  const handleCancelExamFee = async () => {
+    const confirmation = await Swal.fire({
+      title: "Hủy phí khám chưa thu?",
+      text: `Hóa đơn ${bill.maHd} · ${formatMoney(bill.tongTien)}. Chỉ hủy phí khám. Hóa đơn thuốc và cận lâm sàng giữ nguyên.`,
+      icon: "warning",
+      input: "textarea",
+      inputLabel: "Lý do hủy phí khám",
+      inputPlaceholder: "Nhập lý do đã đối chiếu với phòng khám",
+      inputAttributes: { maxLength: "500" },
+      inputValidator: (value) => !value?.trim() ? "Cần nhập lý do hủy." : undefined,
+      showCancelButton: true,
+      confirmButtonText: "Xác nhận hủy phí khám",
+      cancelButtonText: "Giữ nguyên",
+      confirmButtonColor: "#dc2626",
+      focusCancel: true,
+    });
+    if (!confirmation.isConfirmed || !confirmation.value?.trim()) return;
+    setPaying(true);
+    try {
+      await cancelExamFee(bill.id, confirmation.value.trim());
+      await Swal.fire("Đã hủy phí khám", "Đã lưu lý do hủy. Hóa đơn này đã ra khỏi danh sách chờ thu.", "success");
+    } catch (error) {
+      await Swal.fire("Không thể hủy phí khám", error?.response?.data?.message || "Vui lòng kiểm tra lại quyền và trạng thái hóa đơn.", "error");
+    } finally {
+      await loadBill();
+      setPaying(false);
     }
   };
 
@@ -162,7 +194,7 @@ export default function ThuNganDetail() {
           <p className="font-bold">Không tìm thấy hóa đơn {maHoaDon}</p>
           <button
             type="button"
-            onClick={() => navigate("/thu-ngan")}
+            onClick={() => navigate(listPath)}
             className="mt-4 rounded-lg bg-sky-600 px-4 py-2 font-bold text-white transition hover:bg-sky-700 shadow-sm"
           >
             Quay lại danh sách
@@ -179,7 +211,7 @@ export default function ThuNganDetail() {
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
-              onClick={() => navigate("/thu-ngan")}
+              onClick={() => navigate(listPath)}
               className="rounded-lg border border-slate-200 p-2 text-slate-500 transition hover:bg-slate-50 hover:border-slate-350"
               title="Quay lại danh sách"
             >
@@ -188,7 +220,7 @@ export default function ThuNganDetail() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h1 className="truncate text-xl font-bold text-slate-900 tracking-tight">Chi tiết hóa đơn</h1>
-                <StatusBadge paid={isPaid} pending={isPaymentPending} />
+                <StatusBadge cancelled={isCancelled} paid={isPaid} pending={isPaymentPending} />
               </div>
               <p className="mt-1 flex items-center gap-1.5 text-xs font-semibold text-slate-400">
                 Mã hệ thống: <span className="font-mono font-bold text-[#0077B6] bg-[#0077B6]/5 px-2 py-0.5 rounded border border-[#0077B6]/15">{bill.maHd}</span>
@@ -197,8 +229,10 @@ export default function ThuNganDetail() {
           </div>
           <button
             type="button"
+            disabled={!isPaid}
+            title={isPaid?"Xem và in phiếu thu":"Chỉ in sau khi xác nhận thanh toán"}
             onClick={() => handlePrintReceipt(bill.maHd)}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#0077B6] px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-[#005F92]"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#0077B6] px-4 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-[#005F92] disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Printer size={16} /> In phiếu thu
           </button>
@@ -235,7 +269,7 @@ export default function ThuNganDetail() {
               </div>
             </div>
 
-            {bill.canThanhToan === false && (
+            {!isCancelled && bill.canThanhToan === false && (
               <div className="mx-5 mt-4 flex shrink-0 items-start gap-3 rounded-lg border-l-4 border-rose-500 bg-rose-50/50 p-4 text-sm text-rose-800 shadow-sm">
                 <AlertTriangle size={18} className="shrink-0 text-rose-500 mt-0.5" />
                 <div className="space-y-1">
@@ -306,7 +340,7 @@ export default function ThuNganDetail() {
               <div className="absolute -right-10 -bottom-10 h-32 w-32 rounded-full bg-white/5 pointer-events-none" />
               <div className="absolute right-10 -top-10 h-24 w-24 rounded-full bg-white/5 pointer-events-none" />
               
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-white/70">Tổng tiền cần thu</p>
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-white/70">{isCancelled ? "Giá trị hóa đơn đã hủy" : isPaid ? "Tổng tiền đã thu" : "Tổng tiền cần thu"}</p>
               <p className="mt-2 text-5xl font-black text-yellow-300 tracking-tight drop-shadow-md font-mono leading-none">{formatMoney(bill.tongTien)}</p>
               
               <div className="mt-5 grid grid-cols-2 gap-4 border-t border-white/10 pt-4 text-xs font-semibold">
@@ -351,7 +385,7 @@ export default function ThuNganDetail() {
                       <button 
                         key={method.value} 
                         type="button" 
-                        disabled={isPaid || isPaymentPending}
+                        disabled={!canPay || paying}
                         onClick={() => setPaymentMethod(method.value)} 
                         className={`flex items-center justify-between w-full p-3 rounded-lg border text-sm font-semibold transition-all duration-200 disabled:cursor-not-allowed disabled:opacity-60 ${
                           isSelected 
@@ -400,6 +434,19 @@ export default function ThuNganDetail() {
                     </button>
                   </div>
                 </div>
+              ) : isCancelled ? (
+                <p className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm font-medium text-slate-600">
+                  Hóa đơn đã hủy. Không thu tiền hoặc in phiếu thu cho hóa đơn này.
+                </p>
+              ) : bill.canHuyPhiKham && canPay ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                  <p className="font-bold">Bác sĩ đã kết luận Không khám</p>
+                  <p className="mt-1 text-xs leading-relaxed">Đối chiếu phí khám trước khi thu. Nếu không thu, hãy hủy riêng phí khám và ghi lý do.</p>
+                  <button type="button" disabled={paying || !idThuNgan} onClick={handleCancelExamFee}
+                    className="mt-3 rounded-md border border-rose-300 bg-white px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-60">
+                    Hủy phí khám
+                  </button>
+                </div>
               ) : bill.canThanhToan === false ? (
                 <div className="flex items-start gap-3 rounded-lg border border-rose-150 bg-rose-50/50 p-4 text-sm text-rose-800 font-semibold shadow-sm">
                   <AlertTriangle size={18} className="mt-0.5 shrink-0 text-rose-500" />
@@ -434,6 +481,8 @@ export default function ThuNganDetail() {
                     <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
                     <span>Đang xử lý...</span>
                   </>
+                ) : isCancelled ? (
+                  <span>Hóa đơn đã hủy</span>
                 ) : isPaid ? (
                   <>
                     <CheckCircle2 size={18} />
@@ -454,7 +503,12 @@ export default function ThuNganDetail() {
   );
 }
 
-function StatusBadge({ paid, pending }) {
+function StatusBadge({ paid, pending, cancelled }) {
+  if (cancelled) return (
+    <span className="rounded-full border border-slate-200 bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">
+      Đã hủy
+    </span>
+  );
   if (paid) return (
     <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-bold text-emerald-700">
       <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />

@@ -31,6 +31,7 @@ public partial class DACNDbContext
         ConfigureKhamBenhAuditLogs(modelBuilder);
         ConfigurePermissionAuditLogs(modelBuilder);
         ConfigureOperationsCenter(modelBuilder);
+        ConfigureCorporateBooking(modelBuilder);
     }
 
     private static void ConfigureReceptionAreas(ModelBuilder modelBuilder)

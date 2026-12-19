@@ -79,11 +79,6 @@ public class ReceptionInfoDto
     public string? LyDoTaoThemLuotTrongNgay { get; set; }
     public string? AppointmentCode { get; set; }
     public bool? IsAppointmentLate { get; set; }
-    public string? InsuranceSoThe { get; set; }
-    public DateTime? InsuranceNgayHetHan { get; set; }
-    public string? InsuranceNoiDangKyKcb { get; set; }
-    public string? InsuranceTuyenKham { get; set; }
-    public string? InsuranceGiayChuyenTuyen { get; set; }
     public string? TinhTrangDiUngThuoc { get; set; }
     public string? BenhNen { get; set; }
     public string? TinhTrangMangThai { get; set; }

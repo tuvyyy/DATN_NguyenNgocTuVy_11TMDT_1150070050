@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Activity, ArrowRight, BarChart3, CalendarDays, Check, ChevronRight, Database, Download, Info, RefreshCw, TrendingUp } from "lucide-react";
 import SelectField from "../../components/ui/SelectField";
-import { CountList, Disclosure, SeriesChart, count, monthName } from "./VisitReportCharts";
+import { CountList, Disclosure, SeriesChart, count, monthName, signedCount } from "./VisitReportCharts";
 import { forecastScale, roundedForecast } from "./forecastLevels";
 
 const rangeText = (from, to) => `${monthName(from)} – ${monthName(to)}`;
@@ -37,6 +37,7 @@ function ForecastView({ report, allMonths, setAllMonths, loadExample, demo }) {
   const labels = [...displayed.map(row => row.month), ...future.map(row => row.month)];
   const trendByMonth = new Map((report.trend?.points || []).map(({ month, value }) => [month, value]));
   const trend = displayed.map(({ month }) => trendByMonth.get(month));
+  const equation = report.trend;
   const futurePlaceholders = future.map(() => null);
   const scale = forecastScale(future);
   return <>
@@ -61,8 +62,11 @@ function ForecastView({ report, allMonths, setAllMonths, loadExample, demo }) {
             valueDigits: 2,
             values: [...trend, ...futurePlaceholders],
           }] : []),
-          ...(future.length ? [{ name: "Dự báo", color: "#4263eb", dashed: true, connectFrom: displayed.length ? { index: displayed.length - 1, value: last.count } : undefined, values: [...displayed.map(() => null), ...future.map(row => row.predicted)] }] : []),
+          ...(future.length ? [{ name: "Dự báo", color: "var(--color-primary)", dashed: true, connectFrom: displayed.length ? { index: displayed.length - 1, value: last.count } : undefined, values: [...displayed.map(() => null), ...future.map(row => row.predicted)] }] : []),
         ]} />
+        {Number.isFinite(equation?.intercept) && Number.isFinite(equation?.slope) && Number.isFinite(equation?.rSquared) && (
+          <p className="vr-muted">Xu hướng tuyến tính y = a + bx, với a = {count(equation.intercept, 4)}, b = {count(equation.slope, 4)}, R² = {count(equation.rSquared, 4)}. Tháng đầu có x = 0.</p>
+        )}
       </section>
       <section className="vr-forecast-card">
         <h2>Dự báo từng tháng</h2>
@@ -90,7 +94,12 @@ function EvaluationView({ report, usedFilters, loadExample }) {
   if (!forecast?.available) return <HistoryStatus months={months} required={forecast?.requiredMonths || 30} available={false} loadExample={loadExample} demo={usedFilters?.demo} />;
   const metrics = forecast.metrics || {};
   const baseline = forecast.baselineMetrics || {};
-  const validation = forecast.validation || [];
+  const validation = (forecast.validation || []).map(row => ({
+    ...row,
+    residual: row.residual ?? (Number.isFinite(row.actual) && Number.isFinite(row.predicted) ? row.actual - row.predicted : null),
+  }));
+  const residuals = validation.map(row => row.residual);
+  const hasResiduals = residuals.some(Number.isFinite);
   const comparable = Number.isFinite(metrics.rmse) && Number.isFinite(baseline.rmse);
   const better = comparable && metrics.rmse < baseline.rmse;
   const equal = comparable && metrics.rmse === baseline.rmse;
@@ -112,12 +121,42 @@ function EvaluationView({ report, usedFilters, loadExample }) {
       <div className="vr-panel-head"><div><h2>Đối chiếu dự báo và số đã ghi nhận</h2><p className="vr-muted">{rangeText(forecast.testFrom, forecast.testTo)}</p></div></div>
       <SeriesChart title="Đối chiếu lượt khám trên tập kiểm tra" labels={validation.map(row => row.month)} series={[
         { name: "Đã ghi nhận", color: "#8c96a6", values: validation.map(row => row.actual) },
-        { name: "Holt-Winters", color: "#4263eb", dashed: true, values: validation.map(row => row.predicted) },
+        { name: "Holt-Winters", color: "var(--color-primary)", dashed: true, values: validation.map(row => row.predicted) },
         { name: "Cùng kỳ năm trước", color: "#94a3b8", dashed: true, values: validation.map(row => row.seasonalNaive) },
       ]} />
       <div className={`vr-model-comparison${better ? " is-better" : ""}`}><Info size={17} /><p>{!comparable ? "Chưa đủ chỉ số để so sánh hai mô hình." : equal ? "Hai mô hình có RMSE bằng nhau trong kỳ kiểm tra này." : better ? "Holt-Winters có RMSE thấp hơn cách lấy cùng kỳ năm trước trong kỳ kiểm tra này." : "Holt-Winters có RMSE cao hơn cách lấy cùng kỳ năm trước. Cần cân nhắc kết quả trước khi sử dụng."}</p></div>
-      <div className="vr-table-scroll"><table aria-label="So sánh số lượt theo tháng"><thead><tr><th>Tháng</th><th>Đã ghi nhận</th><th>Holt-Winters</th><th>Cùng kỳ năm trước</th><th>Thực tế − dự báo</th></tr></thead><tbody>{validation.map(row => { const residual = row.residual ?? row.actual - row.predicted; return <tr key={row.month}><td>{monthName(row.month)}</td><td>{count(row.actual)}</td><td>{count(row.predicted, 1)}</td><td>{count(row.seasonalNaive, 1)}</td><td><span className={`vr-residual ${residual >= 0 ? "is-positive" : "is-negative"}`}>{residual > 0 ? "+" : ""}{count(residual, 1)}</span></td></tr>; })}</tbody></table></div>
-      <p className="vr-muted vr-table-caption">Chênh lệch dương: dự báo thấp hơn thực tế. Chênh lệch âm: dự báo cao hơn thực tế.</p>
+    </section>
+    <section className="vr-panel vr-residual-panel">
+      <div className="vr-panel-head">
+        <div><h2>Sai lệch dự báo theo tháng</h2><p className="vr-muted">Holt-Winters · Thực tế − dự báo</p></div>
+      </div>
+      {hasResiduals ? <>
+        <ul className="vr-residual-legend" aria-label="Chú giải sai lệch">
+          <li data-sign="positive">Dương · Dự báo thấp hơn thực tế</li>
+          <li data-sign="negative">Âm · Dự báo cao hơn thực tế</li>
+          <li data-sign="zero">0 · Dự báo khớp thực tế</li>
+        </ul>
+        <SeriesChart
+          title="Biểu đồ sai lệch dự báo theo tháng"
+          labels={validation.map(row => row.month)}
+          series={[{ name: "Thực tế − dự báo", color: "var(--color-primary)", values: residuals }]}
+          variant="bar"
+          zeroLine
+          valueDigits={1}
+        />
+      </> : <p className="vr-empty">Chưa có số liệu sai lệch trên tập kiểm tra.</p>}
+      {validation.length > 0 && <div className="vr-table-scroll">
+        <table aria-label="So sánh số lượt theo tháng">
+          <thead><tr><th>Tháng</th><th>Đã ghi nhận</th><th>Holt-Winters</th><th>Cùng kỳ năm trước</th><th>Thực tế − dự báo</th></tr></thead>
+          <tbody>{validation.map(row => <tr key={row.month}>
+            <td>{monthName(row.month)}</td>
+            <td>{count(row.actual)}</td>
+            <td>{count(row.predicted, 1)}</td>
+            <td>{count(row.seasonalNaive, 1)}</td>
+            <td><span className={`vr-residual ${row.residual < 0 ? "is-negative" : "is-positive"}`}>{signedCount(row.residual)}</span></td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
     </section>
     <Disclosure title="Tham số mô hình và cách đánh giá">
       <p>Holt-Winters dạng cộng sử dụng mức nền, xu hướng và mùa vụ {forecast.seasonLength} tháng. Tham số được chọn bằng dữ liệu huấn luyện.</p>
@@ -150,7 +189,7 @@ function DailyVisitChart({ days }) {
     <SeriesChart
       title="Biểu đồ lượt khám theo ngày"
       labels={displayedDays.map(day => day.date)}
-      series={[{ name: "Đã ghi nhận", color: "#4263eb", values: displayedDays.map(day => day.count) }]}
+      series={[{ name: "Đã ghi nhận", color: "var(--color-primary)", values: displayedDays.map(day => day.count) }]}
       formatLabel={dayName}
       emptyMessage="Chưa có số liệu theo ngày."
     />
@@ -178,6 +217,7 @@ function AnalysisView({ report }) {
     <Disclosure title="Nguồn dữ liệu và quy tắc thống kê">
       <p>{report.dataKind === "synthetic" ? "Số liệu mô phỏng được tạo để xem thử quy trình, không ghi thêm vào cơ sở dữ liệu." : report.demoCount > 0 ? `Báo cáo có ${count(report.demoCount)} lượt khám minh họa; kết quả không đại diện hoàn toàn cho hoạt động thực tế.` : "Số liệu được tổng hợp từ các lượt khám của phòng khám."}</p>
       <p>Loại {count(report.excludedCancelled)} lượt hủy và {count(report.excludedInvalid)} lượt chưa hợp lệ hoặc chỉ mới tiếp đón. Dự báo chỉ dùng tháng đầy đủ đã kết thúc.</p>
+      <p>Lượt hợp lệ có mã lượt và mã người bệnh, thời điểm trong kỳ và trạng thái ngoài nhóm nháp hoặc hủy. Số liệu gồm lượt chờ khám đã vào hàng đợi. Phân bố theo giờ dùng giờ bắt đầu khám hoặc giờ tạo lượt khi chưa có giờ bắt đầu.</p>
       {(report.notes || []).map((note, i) => <p className="vr-muted" key={i}>{note}</p>)}
     </Disclosure>
   </>;

@@ -12,6 +12,7 @@ namespace Clinic.Api.Controllers
     // 1️⃣ VaiTrò Controller
     // ============================================================
     [ApiController]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "ADMIN,QUAN_TRI")]
     [Route("api/vaitro")]
     public class VaiTroController : ControllerBase
     {
@@ -65,6 +66,7 @@ namespace Clinic.Api.Controllers
     // 2️⃣ ChứcNăng Controller
     // ============================================================
     [ApiController]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "ADMIN,QUAN_TRI")]
     [Route("api/chucnang")]
     public class ChucNangController : ControllerBase
     {
@@ -118,6 +120,7 @@ namespace Clinic.Api.Controllers
     // 3️⃣ Quyền Controller
     // ============================================================
     [ApiController]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "ADMIN,QUAN_TRI")]
     [Route("api/quyen")]
     public class QuyenController : ControllerBase
     {
@@ -195,6 +198,7 @@ namespace Clinic.Api.Controllers
     // 4️⃣ VaiTrò - Quyền Controller
     // ============================================================
     [ApiController]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "ADMIN,QUAN_TRI")]
     [Route("api/vaitroquyen")]
     public class VaiTroQuyenController : ControllerBase
     {
@@ -243,6 +247,7 @@ namespace Clinic.Api.Controllers
     // 5️⃣ Lịch sử đăng nhập Controller
     // ============================================================
     [ApiController]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "ADMIN,QUAN_TRI")]
     [Route("api/lichsu")]
     public class LichSuDangNhapController : ControllerBase
     {
@@ -274,6 +279,8 @@ namespace Clinic.Api.Controllers
     // 6️⃣ Người dùng Controller (CRUD + vô hiệu hóa / kích hoạt / reset)
     // ============================================================
     [ApiController]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "ADMIN,QUAN_TRI")]
+    [RequireFeature("NGUOI_DUNG")]
     [Route("api/nguoidung")]
     public class NguoiDungController : ControllerBase
     {
@@ -372,6 +379,7 @@ namespace Clinic.Api.Controllers
         [HttpPut("{id:long}")]
         public async Task<IActionResult> Update(long id, [FromBody] NguoiDungDto dto)
         {
+            if (id == User.ActorId() && (dto.HoatDong == false || dto.VaiTroIds != null)) return Forbid();
             var user = await _db.NguoiDungs
                 .Include(u => u.NguoiDungVaiTros)
                 .FirstOrDefaultAsync(u => u.Id == id);
@@ -398,6 +406,7 @@ namespace Clinic.Api.Controllers
         [HttpDelete("{id:long}")]
         public async Task<IActionResult> DisableAccount(long id)
         {
+            if (id == User.ActorId()) return Forbid();
             var user = await _db.NguoiDungs.FindAsync(id);
             if (user == null) return NotFound(new { message = "Không tìm thấy người dùng." });
 

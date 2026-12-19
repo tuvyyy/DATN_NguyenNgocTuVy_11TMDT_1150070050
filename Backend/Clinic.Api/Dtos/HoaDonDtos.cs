@@ -61,6 +61,7 @@ namespace Clinic.Api.Dtos
         public string? LoaiHoaDon { get; set; }
         public string? BenhNhan { get; set; }
         public long? IdBenhNhan { get; set; }
+        public long? IdLanKham { get; set; }
         public string? SoDienThoai { get; set; }
         public long? IdHoSo { get; set; }
         public int? IdKhuTiepDon { get; set; }
@@ -81,6 +82,7 @@ namespace Clinic.Api.Dtos
 
     public class HoaDonDetailDto
     {
+        public bool CanHuyPhiKham { get; set; }
         public long Id { get; set; }
         public string MaHd { get; set; } = string.Empty;
         public string? LoaiHoaDon { get; set; }
@@ -90,6 +92,7 @@ namespace Clinic.Api.Dtos
         public DateTime? NgayThanhToan { get; set; }
         public string? BenhNhan { get; set; }
         public long? IdBenhNhan { get; set; }
+        public long? IdLanKham { get; set; }
         public string? SoDienThoai { get; set; }
         public long? IdHoSo { get; set; }
         public int? IdKhuTiepDon { get; set; }

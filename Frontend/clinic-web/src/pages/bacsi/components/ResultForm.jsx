@@ -1,3 +1,4 @@
+import { hasSentResult, isBlockingClsStatus } from "./clinicalOrderStatus";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
 import { toast } from "react-toastify";
@@ -40,13 +41,12 @@ import {
   fetchTongHopDonThuoc,
   handleMarkDVKTResultRead,
 } from "../../../controllers/BacSiController";
-import { deleteThuocInDon, apiDownloadDonThuocPDF, apiDownloadDonThuocTongHopPDF } from "../../../api/DonThuocApi";
+import { deleteThuocInDon, apiDownloadDonThuocPDF } from "../../../api/DonThuocApi";
 import { exportPdfDVKT } from "../../../api/ThucHienDVKTApi";
 import { exportGiayKetLuanKhamPDF, exportPhieuChiDinhXetNghiemPDF, exportTomTatKhamPDF } from "../../../api/BacSiApi";
 import { formatAppointmentDate, formatAppointmentTime } from "../../../utils/appointmentTime";
 
 const lockedStatuses = new Set(["DA_KHAM", "CHO_THANH_TOAN", "DA_THANH_TOAN", "DA_HUY", "DA_DONG", "DONG"]);
-const reopenableConclusionStatuses = new Set(["DA_KHAM", "DA_DONG", "DONG"]);
 
 function normalizeStatus(value) {
   return String(value || "").trim().toUpperCase();
@@ -69,12 +69,6 @@ function formatDateTimeLocalPayload(date) {
   const minute = String(d.getMinutes()).padStart(2, "0");
   const second = String(d.getSeconds()).padStart(2, "0");
   return `${datePart}T${hour}:${minute}:${second}`;
-}
-
-function addDays(days) {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return formatDateInput(d);
 }
 
 function isPastDateInput(value) {
@@ -114,11 +108,6 @@ function openPdfBlob(blob, title, targetWindow) {
     window.open(url, "_blank", "noopener");
   }
   setTimeout(() => URL.revokeObjectURL(url), 120000);
-}
-
-function isPrintableClsStatus(status) {
-  const normalized = String(status || "").trim().toUpperCase();
-  return ["DONE", "PAID", "SENT", "DA_HOAN_THANH", "DA_THANH_TOAN", "DA_DUYET", "DA_GUI"].includes(normalized);
 }
 
 function isPrintableInstructionOrder(dv) {
@@ -165,7 +154,7 @@ function dvktStatusLabel(status) {
     sent: "Đã gửi",
     processing: "Đang thực hiện",
     done: "Đã có kết quả",
-    paid: "Đã có kết quả",
+    paid: "Đã thanh toán",
     canceled: "Đã hủy",
   };
   return map[status] || status || "---";
@@ -218,10 +207,11 @@ function createFollowUpDefaults(selected) {
     loaiGiay: savedPaper.loaiGiay || conclusionPaperType(treatment),
     hinhThucDieuTri: treatment,
     ketQua: savedPaper.ketQua || savedFollowUp.ketQua || selected?.ketQuaKham || "Đỡ",
-    lyDoHen: savedPaper.lyDoHen || savedFollowUp.lyDoHen || "Tái khám theo hẹn của bác sĩ.",
+    lyDoHen: savedPaper.lyDoHen || savedFollowUp.lyDoHen || "",
     benhKemTheo: savedPaper.benhKemTheo || savedFollowUp.benhKemTheo || selected?.benhKemTheo || selected?.chanDoanCuoi || "",
     loiDan: savedPaper.loiDan || savedFollowUp.loiDan || "Mang theo giấy hẹn, đơn thuốc, kết quả xét nghiệm/cận lâm sàng khi tái khám.",
-    ngayHen: formatDateInput(savedPaper.ngayHen || savedFollowUp.ngayHen || addDays(7)),
+    ngayHen: formatDateInput(savedPaper.ngayHen || savedFollowUp.ngayHen || ""),
+    gioHen: String(savedPaper.ngayHen || savedFollowUp.ngayHen || "").slice(11,16).replace(/^00:00$/,""),
     phongHen: savedPaper.phongHen || savedFollowUp.phongHen || selected?.phong?.tenPhong || "",
     ghiChu: savedPaper.ghiChu || savedFollowUp.ghiChu || "",
     lyDoVaoVien: savedPaper.lyDoVaoVien || "",
@@ -239,17 +229,8 @@ function createFollowUpDefaults(selected) {
   };
 }
 
-function isBlockingClsStatus(status) {
-  const normalized = String(status || "").trim().toUpperCase();
-  return ["PENDING", "PROCESSING", "CHO_THUC_HIEN", "DANG_THUC_HIEN"].includes(normalized);
-}
-
 function hasUsableVital(vital) {
-  if (!vital) return false;
-  return ["mach", "huyetAp", "nhietDo", "spo2", "canNang"].some((key) => {
-    const value = vital[key];
-    return value !== undefined && value !== null && String(value).trim() !== "";
-  });
+  return vital?.coSoDoHopLe === true;
 }
 
 function diseaseKey(benh) {
@@ -271,6 +252,8 @@ export default function ResultForm({
   refresh,
   donThuoc,
   onOpenChiDinh,
+  onOpenExamServices,
+  examServiceLoading,
   onReloadSelected,
   idBacSi,
   permission,
@@ -314,7 +297,7 @@ export default function ResultForm({
   const currentStatus = normalizeStatus(selected?.trangThai);
   const statusLocked = lockedStatuses.has(currentStatus) && !forceEditable;
   const readonly = !canEdit || statusLocked;
-  const canReopenConclusion = canEdit && !!selected?.id && (statusLocked || reopenableConclusionStatuses.has(currentStatus));
+  const canReopenConclusion = canEdit && !!selected?.id && currentStatus === "DA_KHAM" && !forceEditable;
   const isLoadingDetail = !!selected?._loadingDetail;
 
   const completion = useMemo(() => {
@@ -461,14 +444,14 @@ export default function ResultForm({
 
     const initialTreatmentKey = treatmentKey(followUpForm.hinhThucDieuTri);
     const initialNoExamTreatment = initialTreatmentKey === "KHONG_KHAM";
-    const blockingCls = (clsSummary.tongHop?.length ? clsSummary.tongHop : dsDVKT).filter((dv) => isBlockingClsStatus(dv.trangThai));
+    const blockingCls = currentClsOrders.filter(isBlockingClsStatus);
     if (blockingCls.length && !initialNoExamTreatment) {
       await Swal.fire({
         icon: "warning",
         title: "Chưa thể kết luận",
         html: `
           <div style="text-align:left">
-            <div>Còn ${blockingCls.length} chỉ định CLS đang chờ/đang thực hiện.</div>
+            <div>Còn ${blockingCls.length} chỉ định chưa gửi kết quả hợp lệ.</div>
             <ul style="margin-top:8px;padding-left:18px">
               ${blockingCls.slice(0, 5).map((dv) => `<li>${dv.tenDvkt || dv.maDvkt || `CLS #${dv.id}`}</li>`).join("")}
             </ul>
@@ -634,6 +617,7 @@ export default function ResultForm({
     });
 
     if (saved) {
+      await Promise.all([fetchDonTheoLanKham(selected.id,setLocalDonThuoc),refreshClinicalOrders()]);
       setForceEditable(false);
       setFollowUpForm((old) => ({
         ...createFollowUpDefaults({ ...selected, ...payload }),
@@ -804,31 +788,15 @@ export default function ResultForm({
     setEditingThuoc(t);
   };
 
-  const onPrintDon = async (idDon) => {
+  const onPrintDon = async (idDon,draft=false) => {
     try {
       if (!canExport) return toast.error(noExportPermissionMessage);
       if (!idDon) return toast.error("Không tìm thấy đơn thuốc để in!");
-      const res = await apiDownloadDonThuocPDF(idDon);
+      const res = await apiDownloadDonThuocPDF(idDon,draft);
       const file = new Blob([res.data], { type: "application/pdf" });
       openPdfBlob(file, "Đơn thuốc");
-    } catch {
-      toast.error("Không thể xuất PDF!");
-    }
-  };
-
-  const onPrintTongHopDon = async () => {
-    try {
-      if (!canExport) return toast.error(noExportPermissionMessage);
-      if (!selected?.id) return toast.error("Chưa chọn lượt khám.");
-      if (donTongHop && donTongHop.canPrintTongHop === false) {
-        const rooms = (donTongHop.blockingRooms || []).map((x) => x.phong || x.Phong).filter(Boolean).join(", ");
-        return toast.warning(`Chưa thể in đơn tổng. Còn phòng chưa kết luận${rooms ? `: ${rooms}` : "."}`);
-      }
-      const res = await apiDownloadDonThuocTongHopPDF(selected.id);
-      const file = new Blob([res.data], { type: "application/pdf" });
-      openPdfBlob(file, "Đơn thuốc tổng hợp");
-    } catch (err) {
-      toast.error(err?.response?.data?.message || "Không thể in đơn thuốc tổng hợp.");
+    } catch(err) {
+      toast.error(err.message);
     }
   };
 
@@ -853,7 +821,7 @@ export default function ResultForm({
     LyDoHen: followUpForm.lyDoHen,
     BenhKemTheo: followUpForm.benhKemTheo,
     LoiDan: followUpForm.loiDan,
-    NgayHen: followUpForm.ngayHen,
+    NgayHen: followUpForm.ngayHen ? followUpForm.ngayHen+(followUpForm.gioHen?"T"+followUpForm.gioHen:""):null,
     PhongHen: followUpForm.phongHen,
     GhiChu: followUpForm.ghiChu,
     LyDoVaoVien: followUpForm.lyDoVaoVien,
@@ -874,8 +842,9 @@ export default function ResultForm({
 
     const documents = [];
     const printableInstructionOrders = dsDVKT.filter(isPrintableInstructionOrder);
-    const printableCls = summaryClsOrders.filter((dv) => dv.hasResult || isPrintableClsStatus(dv.trangThai));
-    const donId = localDonThuoc?.id || donThuoc?.id;
+    const printableCls = currentClsOrders.filter(hasSentResult);
+    const prescription = localDonThuoc||donThuoc;
+    const donId = prescription?.idLanKham && String(prescription.idLanKham)!==String(selected.id)?null:prescription?.id;
     const paperPayload = buildFollowUpPayload();
     const paperType = conclusionPaperType(followUpForm.hinhThucDieuTri);
     const treatmentLabel = followUpForm.hinhThucDieuTri || "---";
@@ -887,7 +856,7 @@ export default function ResultForm({
 
     addDocument({
       id: "tom-tat-kham",
-      title: "Phiếu/tóm tắt khám bệnh",
+      title: "Phiếu tóm tắt khám bệnh",
       description: "Thông tin hành chính, sinh hiệu, chẩn đoán, hướng xử trí, CLS và đơn thuốc.",
       group: "Khám bệnh",
       ready: !!(form.chan_doan_cuoi?.trim() || selected?.chanDoanCuoi || selected?.chanDoanSoBo),
@@ -897,7 +866,7 @@ export default function ResultForm({
 
     addDocument({
       id: "phieu-chi-dinh-dvkt",
-      title: "Phiếu chỉ định xét nghiệm/DVKT",
+      title: "Phiếu chỉ định dịch vụ kỹ thuật",
       description: printableInstructionOrders.length
         ? `${printableInstructionOrders.length} dịch vụ mới/chưa thanh toán, chưa có kết quả.`
         : "Chỉ in dịch vụ mới/chưa thanh toán, không in lẫn dịch vụ cũ đã có kết quả.",
@@ -910,7 +879,7 @@ export default function ResultForm({
     printableCls.forEach((dv, index) => {
       addDocument({
         id: `ket-qua-cls-${dv.id}`,
-        title: `Kết quả CLS ${index + 1}`,
+        title: dv.loaiKetQua==="CT"?"Phiếu chụp cắt lớp vi tính":`Kết quả cận lâm sàng ${index + 1}`,
         description: dv.tenDvkt || dv.maDvkt || `Chỉ định #${dv.id}`,
         group: "CLS/DVKT",
         ready: true,
@@ -930,35 +899,14 @@ export default function ResultForm({
       });
     }
 
-    if (donTongHop && donTongHop.canPrintTongHop !== false) {
-      addDocument({
-        id: "don-thuoc-tong-hop",
-        title: "Đơn thuốc tổng hợp",
-        description: "Gom đơn theo phòng khám, bác sĩ kê và nhóm thuốc.",
-        group: "Đơn thuốc",
-        ready: true,
-        getBlob: async () => {
-          const res = await apiDownloadDonThuocTongHopPDF(selected.id);
-          return res.data;
-        },
-      });
-    } else if (donTongHop?.canPrintTongHop === false) {
-      const rooms = (donTongHop.blockingRooms || []).map((x) => x.phong || x.Phong).filter(Boolean).join(", ");
-      addDocument({
-        id: "don-thuoc-tong-hop",
-        title: "Đơn thuốc tổng hợp",
-        description: "Đơn tổng chỉ in sau khi các phòng liên quan đã kết luận.",
-        group: "Đơn thuốc",
-        ready: false,
-        reason: rooms ? `Còn phòng chưa kết luận: ${rooms}.` : "Còn phòng liên quan chưa kết luận.",
-      });
-    } else if (donId) {
+    if (donId) {
       addDocument({
         id: "don-thuoc",
         title: "Đơn thuốc",
         description: "Đơn thuốc của lượt khám hiện tại.",
         group: "Đơn thuốc",
-        ready: true,
+        ready: prescription.canPrint===true,
+        reason:prescription.printIssues?.join(", ") || "Xem bản nháp và kiểm tra trạng thái kết luận.",
         getBlob: async () => {
           const res = await apiDownloadDonThuocPDF(donId);
           return res.data;
@@ -978,13 +926,13 @@ export default function ResultForm({
 
     const conclusionDocs = {
       HEN_KHAM: {
-        title: "Giấy hẹn khám lại",
+        title: "Phiếu hẹn khám lại",
         applicable: paperType === "HEN_KHAM",
         missing: [
           !followUpForm.lyDoHen?.trim() && "quá trình bệnh lý",
           !followUpForm.benhKemTheo?.trim() && "chẩn đoán",
           !followUpForm.ngayHen && "ngày hẹn",
-          followUpForm.ngayHen && isPastDateInput(followUpForm.ngayHen) && "ngày hẹn không được quá khứ",
+
           !followUpForm.phongHen?.trim() && "phòng hẹn",
         ].filter(Boolean),
       },
@@ -997,7 +945,7 @@ export default function ResultForm({
         ].filter(Boolean),
       },
       CHUYEN_VIEN: {
-        title: "Giấy chuyển tuyến BHYT",
+        title: "Giấy chuyển tuyến",
         applicable: paperType === "CHUYEN_VIEN",
         missing: [
           !followUpForm.kinhGui?.trim() && "kính gửi",
@@ -1129,9 +1077,10 @@ export default function ResultForm({
     }
   };
 
-  const openPrintCenter = () => {
+  const openPrintCenter = async () => {
     if (!canExport) return toast.error(noExportPermissionMessage);
     if (!selected?.id) return toast.error("Chưa chọn lượt khám.");
+    await Promise.all([fetchDonTheoLanKham(selected.id,setLocalDonThuoc),refreshClinicalOrders()]);
     setActiveTab("ketluan");
     setPrintCenterOpen(true);
   };
@@ -1147,7 +1096,7 @@ export default function ResultForm({
   const onMarkReadDVKT = async (dv) => {
     if (!dv?.id) return;
     if (!canEdit) return toast.error(noInputPermissionMessage);
-    if (!dv.hasResult && !isPrintableClsStatus(dv.trangThai)) {
+    if (!hasSentResult(dv)) {
       return toast.warning("Chỉ xác nhận đã đọc khi CLS/DVKT đã có kết quả.");
     }
     await handleMarkDVKTResultRead(dv.id, refreshClinicalOrders);
@@ -1234,10 +1183,10 @@ export default function ResultForm({
 
     const res = await Swal.fire({
       icon: "question",
-      title: "Ký giấy tờ kết luận?",
-      text: `Xác nhận bác sĩ ${doctorName} ký giấy ${followUpForm.hinhThucDieuTri || "kết luận"}.`,
+      title: "Xác nhận nội dung kết luận?",
+      text: `Bác sĩ ${doctorName} xác nhận nội dung trong hệ thống mô phỏng. Phiếu chưa có chữ ký số.`,
       showCancelButton: true,
-      confirmButtonText: "Ký tên",
+      confirmButtonText: "Xác nhận",
       cancelButtonText: "Đóng",
       confirmButtonColor: "#059669",
     });
@@ -1255,7 +1204,7 @@ export default function ResultForm({
       delete next.daKy;
       return next;
     });
-    toast.success("Đã ký giấy tờ kết luận.");
+    toast.success("Đã xác nhận nội dung. Hãy lưu kết luận.");
   };
 
   const onCancelSignFollowUp = async () => {
@@ -1324,8 +1273,8 @@ export default function ResultForm({
   const hideClinicalFieldsForNoExam = activeTreatmentKey === "KHONG_KHAM";
   const currentClsOrders = clsSummary.hienTai?.length ? clsSummary.hienTai : dsDVKT;
   const summaryClsOrders = clsSummary.tongHop?.length ? clsSummary.tongHop : currentClsOrders;
-  const unreadResultCount = summaryClsOrders.filter((dv) => (dv.hasResult || isPrintableClsStatus(dv.trangThai)) && !dv.bacSiDaDocKetQua).length;
-  const blockingClsCount = (clsSummary.tongHop?.length ? clsSummary.tongHop : dsDVKT).filter((dv) => isBlockingClsStatus(dv.trangThai)).length;
+  const unreadResultCount = summaryClsOrders.filter((dv) => (hasSentResult(dv)) && !dv.bacSiDaDocKetQua).length;
+  const blockingClsCount = currentClsOrders.filter(isBlockingClsStatus).length;
   const canConcludeNow = hideClinicalFieldsForNoExam || blockingClsCount === 0;
 
   if (!selected) {
@@ -1350,6 +1299,7 @@ export default function ResultForm({
           <TabButton id="dvkt" icon={FlaskConical} label={`CLS (${summaryClsOrders.length})`} tone="indigo" activeTab={activeTab} setActiveTab={setActiveTab} />
           <TabButton id="don" icon={Pill} label={localDonThuoc ? "Đơn thuốc" : "Kê đơn"} tone="amber" activeTab={activeTab} setActiveTab={setActiveTab} />
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            <ActionButton icon={ClipboardList} label="Dịch vụ khám" onClick={onOpenExamServices} disabled={!selected?.id || examServiceLoading} compact />
             <ActionButton icon={Printer} label="Trung tâm in" onClick={openPrintCenter} disabled={!selected?.id || !canExport} tone="purple" compact />
             <ActionButton icon={Save} label="Lưu kết luận & in" onClick={onSave} disabled={readonly} tone="green" compact prominent />
             <ActionButton icon={Ban} label="Hủy khám" onClick={onCancel} disabled={readonly || !canDelete} tone="red" compact />
@@ -1434,9 +1384,10 @@ export default function ResultForm({
                   setOpenKeDon(true);
                 }}
               />
-              <ActionButton icon={Printer} label="In đơn" tone="purple" onClick={() => onPrintDon(donThuoc?.id || localDonThuoc?.id)} disabled={!canExport || !(donThuoc?.id || localDonThuoc?.id)} />
-              <ActionButton icon={Printer} label="In đơn tổng" tone="green" onClick={onPrintTongHopDon} disabled={!canExport || !donTongHop || donTongHop.canPrintTongHop === false} />
+              <ActionButton icon={Printer} label="In đơn" tone="purple" onClick={() => onPrintDon(localDonThuoc?.id || donThuoc?.id)} disabled={!canExport || !(localDonThuoc||donThuoc)?.canPrint} />
+              <ActionButton icon={Printer} label="Xem bản nháp" tone="green" onClick={()=>onPrintDon(localDonThuoc?.id || donThuoc?.id,true)} disabled={!canExport || !(localDonThuoc?.id || donThuoc?.id)} />
             </div>
+            {localDonThuoc?.printIssues?.length>0 && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">Chưa thể phát hành đơn · {localDonThuoc.printIssues.join(", ")}</p>}
             <DonThuoc donThuoc={localDonThuoc} tongHop={donTongHop} onEditThuoc={onEditThuoc} onDeleteThuoc={onDeleteThuoc} canEdit={canEdit} canDelete={canDelete} />
           </div>
         )}
@@ -1486,7 +1437,7 @@ export default function ResultForm({
 
               {!canConcludeNow && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-700">
-                  Còn {blockingClsCount} chỉ định CLS đang chờ/đang thực hiện. Hoàn tất hoặc hủy đúng nghiệp vụ trước khi kết luận khám.
+                  Còn {blockingClsCount} chỉ định chưa gửi kết quả hợp lệ. Hoàn tất hoặc hủy đúng nghiệp vụ trước khi kết luận khám.
                 </div>
               )}
 
@@ -1986,11 +1937,11 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
   const isTransfer = key === "CHUYEN_VIEN";
   const isNoExam = key === "KHONG_KHAM";
   const paperTitle = isFollowUp
-    ? "Giấy hẹn khám lại"
+    ? "Phiếu hẹn khám lại"
     : isAdmission
       ? "Giấy khám bệnh vào viện"
       : isTransfer
-        ? "Giấy chuyển tuyến khám bệnh, chữa bệnh BHYT"
+        ? "Giấy chuyển tuyến khám bệnh, chữa bệnh"
         : isNoExam
           ? "Đóng hồ sơ không khám"
           : "Kết luận cho về";
@@ -2082,6 +2033,7 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
                 <PaperLineField label="Chẩn đoán/bệnh kèm theo" name="benhKemTheo" value={form.benhKemTheo} onChange={onChange} disabled={disabled} wide />
                 <PaperLineField label="Lời dặn" name="loiDan" value={form.loiDan} onChange={onChange} multiline disabled={disabled} wide />
                 <PaperLineField label="Hẹn khám vào ngày" name="ngayHen" value={form.ngayHen} onChange={onChange} type="date" min={formatDateInput(new Date())} required error={errors.ngayHen} disabled={disabled} />
+                <PaperLineField label="Giờ hẹn (nếu có)" name="gioHen" value={form.gioHen||""} onChange={onChange} type="time" disabled={disabled} />
                 <PaperLineField label="Tại phòng" name="phongHen" value={form.phongHen} onChange={onChange} required error={errors.phongHen} disabled={disabled} />
                 {errors.daKy && <div className="md:col-span-2 text-xs font-semibold text-red-600">{errors.daKy}</div>}
               </div>
@@ -2100,7 +2052,7 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
 
           {isTransfer && (
             <div>
-              <div className="mb-2 font-bold uppercase">IV. Giấy chuyển tuyến khám bệnh, chữa bệnh BHYT</div>
+              <div className="mb-2 font-bold uppercase">IV. Giấy chuyển tuyến khám bệnh, chữa bệnh</div>
               <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
                 <PaperLineField label="Kính gửi" name="kinhGui" value={form.kinhGui} onChange={onChange} required error={errors.kinhGui} disabled={disabled} wide />
                 <PaperLineField label="Dấu hiệu lâm sàng" name="dauHieuLamSang" value={form.dauHieuLamSang} onChange={onChange} multiline required error={errors.dauHieuLamSang} disabled={disabled} wide />
@@ -2464,7 +2416,7 @@ function DVKTTable({ dsDVKT, currentLanKhamId, onEdit, onDelete, onPreview, onMa
                 {dv.thoiGianChiDinh ? new Date(dv.thoiGianChiDinh).toLocaleString("vi-VN") : "--"}
               </td>
               <td className="p-3 text-center">
-                {(dv.hasResult || isPrintableClsStatus(dv.trangThai)) ? (
+                {(hasSentResult(dv)) ? (
                   dv.bacSiDaDocKetQua ? (
                     <span className="inline-flex whitespace-nowrap rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700">
                       Đã đọc
@@ -2492,7 +2444,7 @@ function DVKTTable({ dsDVKT, currentLanKhamId, onEdit, onDelete, onPreview, onMa
                   <button type="button" onClick={() => onDelete(dv)} disabled={!canDelete || dv.canDelete === false} className="inline-flex h-8 w-8 items-center justify-center rounded-md text-red-600 transition hover:bg-red-50 disabled:text-slate-300 disabled:hover:bg-transparent" title={!canDelete ? "Chưa có quyền hủy" : dv.canDelete === false ? "Không hủy trực tiếp chỉ định đã thanh toán/có kết quả" : "Hủy chỉ định"}>
                     <Trash2 className="h-4 w-4" />
                   </button>
-                  {(dv.canPreview || dv.hasResult || isPrintableClsStatus(dv.trangThai)) && (
+                  {(dv.canPreview || hasSentResult(dv)) && (
                     <button
                       type="button"
                       onClick={() => onPreview?.(dv)}
@@ -2502,7 +2454,7 @@ function DVKTTable({ dsDVKT, currentLanKhamId, onEdit, onDelete, onPreview, onMa
                       <Eye className="h-4 w-4" />
                     </button>
                   )}
-                  {!(dv.canPreview || dv.hasResult || isPrintableClsStatus(dv.trangThai)) && (
+                  {!(dv.canPreview || hasSentResult(dv)) && (
                     <span className="h-8 w-8" aria-hidden="true" />
                   )}
                 </div>

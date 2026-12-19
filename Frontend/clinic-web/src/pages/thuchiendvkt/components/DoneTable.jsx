@@ -106,6 +106,7 @@ export default function DoneTable({ data = [], loading = false, refresh = () => 
               rows.map((item) => {
                 const resultState = String(item.trangThaiKQ || item.trangThai || "draft").toLowerCase();
                 const approved = resultState === "approved";
+                const waiting = approved && /^CDHA-CT-/i.test(item.maDvkt) && !item.xacNhanLuc;
                 const sent =
                   resultState === "sent" ||
                   String(item.trangThai).toLowerCase() === "sent";
@@ -127,6 +128,7 @@ export default function DoneTable({ data = [], loading = false, refresh = () => 
                       <ResultStatus state={resultState} />
                     </td>
                     <td className="sticky right-0 border-l border-slate-100 bg-white px-4 py-3 group-hover:bg-slate-50/50">
+                      {waiting && <button type="button" onClick={()=>refresh()} className="block text-xs text-sky-800 mx-auto mb-2 font-bold">Chờ bác sĩ đọc CT · Tải lại</button>}
                       <div className="flex justify-center gap-1.5">
                         {approved ? (
                           <button
@@ -160,26 +162,19 @@ export default function DoneTable({ data = [], loading = false, refresh = () => 
                         <button
                           type="button"
                           onClick={() => send(item.id)}
-                          disabled={!approved}
+                          disabled={!approved || waiting}
                           className={`h-8 rounded-lg px-3 text-xs font-bold shadow-sm transition-all duration-150 hover:-translate-y-[0.5px] active:translate-y-0 ${
-                            !approved
+                            !approved || waiting
                               ? "bg-slate-200 text-slate-400 cursor-not-allowed shadow-none"
                               : "bg-[#0077B6] hover:bg-[#006093] hover:shadow-md hover:shadow-[#0077B6]/15 text-white"
                           }`}
                         >
                           Gửi
                         </button>
-                        {sent && item.fileUrl && (
+                        {sent && (
                           <button
                             type="button"
-                            onClick={() =>
-                              window.open(
-                                /^https?:/i.test(item.fileUrl)
-                                  ? item.fileUrl
-                                  : `https://localhost:7007${item.fileUrl}`,
-                                "_blank"
-                              )
-                            }
+                            onClick={() => ThucHienDVKTController.handleExportPDF(item.id)}
                             className="h-8 rounded-lg border border-[#0077B6]/20 bg-[#0077B6]/5 hover:bg-[#0077B6]/10 px-3 text-xs font-bold text-[#0077B6] transition-all duration-150 hover:-translate-y-[0.5px] active:translate-y-0"
                           >
                             Xem PDF
@@ -202,7 +197,7 @@ export default function DoneTable({ data = [], loading = false, refresh = () => 
             ) : (
               <tr>
                 <td colSpan={5} className="py-12 text-center text-slate-400 font-semibold">
-                  Chương có chỉ định đã hoàn thành.
+                  Chưa có chỉ định đã hoàn thành.
                 </td>
               </tr>
             )}

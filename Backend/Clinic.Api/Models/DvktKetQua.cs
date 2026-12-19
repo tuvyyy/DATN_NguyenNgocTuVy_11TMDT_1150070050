@@ -17,6 +17,7 @@ public partial class DvktKetQua
 
     public DateTime? ThoiGianThucHien { get; set; }
 
+    [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
     public string TrangThai { get; set; } = null!;
 
     public virtual ICollection<DvktKetQuaChiTiet> DvktKetQuaChiTiets { get; set; } = new List<DvktKetQuaChiTiet>();

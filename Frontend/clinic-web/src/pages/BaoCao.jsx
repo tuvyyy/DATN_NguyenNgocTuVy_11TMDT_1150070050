@@ -18,12 +18,14 @@ import MainLayout from "../layouts/MainLayout";
 import { exportReportCsv, getReportOptions, getReportSummary } from "../api/BaoCaoApi";
 import { usePermission } from "../hooks/UsePermission";
 import VisitAnalytics from "./reports/VisitAnalytics";
+import DoctorDepartmentReport from "./reports/DoctorDepartmentReport";
 import SelectField from "../components/ui/SelectField";
 
 const REPORT_LABELS = {
   reception: "Báo cáo lượt tiếp đón",
   cashier: "Báo cáo doanh thu thu ngân",
   doctor: "Báo cáo hoạt động bác sĩ",
+  "doctor-department": "Báo cáo bác sĩ theo khoa",
   lab: "Báo cáo thực hiện cận lâm sàng",
   "admin-summary": "Báo cáo tổng hợp quản trị",
   "visit-analytics": "Lượt khám và dự báo",
@@ -184,9 +186,10 @@ const getSummaryCardConfig = (key) => {
   }
 };
 
-export function ReportWorkspace({ defaultType = "", title = "Báo cáo & Thống kê nghiệp vụ" }) {
+export function ReportWorkspace({ fixedType = "" }) {
   const { search } = useLocation();
-  const requestedType = new URLSearchParams(search).get("type");
+  const title = REPORT_LABELS[fixedType] || "Báo cáo & Thống kê nghiệp vụ";
+  const requestedType = fixedType || new URLSearchParams(search).get("type");
   const permission = usePermission("BAO_CAO");
   const [reports, setReports] = useState([]);
   const [type, setType] = useState("");
@@ -197,6 +200,9 @@ export function ReportWorkspace({ defaultType = "", title = "Báo cáo & Thống
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
+  const isAnalytics = type === "visit-analytics";
+  const isDoctorDepartment = type === "doctor-department";
+  const hasOwnFilters = isAnalytics || isDoctorDepartment;
 
   useEffect(() => {
     let ignore = false;
@@ -207,10 +213,11 @@ export function ReportWorkspace({ defaultType = "", title = "Báo cáo & Thống
       try {
         const data = await getReportOptions();
         if (ignore) return;
-        const nextReports = Array.isArray(data?.reports) ? data.reports : [];
+        const allowed = Array.isArray(data?.reports) ? data.reports : [];
+        const nextReports = fixedType ? allowed.filter((report) => report.type === fixedType) : allowed;
         setReports(nextReports);
         setType((current) => {
-          const preferred = requestedType || current || defaultType;
+          const preferred = requestedType || current;
           return nextReports.some((report) => report.type === preferred) ? preferred : nextReports[0]?.type || "";
         });
         setFromDate(data?.defaultFrom || "");
@@ -228,7 +235,7 @@ export function ReportWorkspace({ defaultType = "", title = "Báo cáo & Thống
     return () => {
       ignore = true;
     };
-  }, [permission.loading, permission.canView, requestedType, defaultType]);
+  }, [permission.loading, permission.canView, requestedType, fixedType]);
 
   const selectedReport = useMemo(() => reports.find((item) => item.type === type), [reports, type]);
 
@@ -249,7 +256,7 @@ export function ReportWorkspace({ defaultType = "", title = "Báo cáo & Thống
   }, [summary]);
 
   const loadSummary = async () => {
-    if (!type || type === "visit-analytics") return;
+    if (!type || hasOwnFilters) return;
     setSummaryLoading(true);
     setError("");
     try {
@@ -304,7 +311,7 @@ export function ReportWorkspace({ defaultType = "", title = "Báo cáo & Thống
     );
   }
 
-  if (!permission.canView) {
+  if (!permission.canView || (fixedType && !error && !reports.length)) {
     return (
       <div className="flex h-full w-full flex-col items-center justify-start bg-slate-50 p-6">
         <div className="mx-auto max-w-md mt-16 p-6 rounded-2xl border border-rose-200 bg-white text-center shadow-2xs">
@@ -318,76 +325,89 @@ export function ReportWorkspace({ defaultType = "", title = "Báo cáo & Thống
     );
   }
 
+  const reportSelector = !fixedType && (
+    <div className="report-type-control w-full md:w-auto md:min-w-[215px]">
+      <SelectField
+        label="Xem báo cáo"
+        hideLabel
+        value={type}
+        onChange={setType}
+        options={reports.map((report) => ({
+          value: report.type,
+          label: REPORT_LABELS[report.type] || report.label || report.type,
+        }))}
+      />
+    </div>
+  );
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-800">
-      {/* Executive Header Toolbar */}
-      <header className={type === "visit-analytics" ? "report-workspace-bar" : "shrink-0 border-b border-slate-200/80 bg-white px-4 py-3 shadow-2xs"}>
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h1 className={`${type === "visit-analytics" ? "text-sm font-semibold text-slate-500" : "text-xl font-extrabold text-slate-900"} tracking-tight flex items-center gap-2`}>
-              <BarChart3 size={22} className="text-[#0077B6]" />
-              {title}
-            </h1>
-          </div>
-
-          {/* Module Selector (Combobox for test accessibility & quick switcher) */}
-          <div className="report-type-control w-full md:w-auto md:min-w-[240px]">
-            <SelectField label="Xem báo cáo" hideLabel value={type} onChange={setType}
-              options={reports.map(report => ({ value: report.type, label: REPORT_LABELS[report.type] || report.label || report.type }))} />
-          </div>
-        </div>
-
-        {/* Standard Date & Export Controls (When not visit-analytics) */}
-        {type !== "visit-analytics" && (
-          <div className="mt-4 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-600">
-                <span>Từ:</span>
-                <input
-                  type="date"
-                  value={fromDate}
-                  onChange={(event) => setFromDate(event.target.value)}
-                  className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 outline-none transition focus:border-[#0077B6] focus:ring-2 focus:ring-[#0077B6]/10 shadow-2xs"
-                />
-              </label>
-
-              <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-600">
-                <span>Đến:</span>
-                <input
-                  type="date"
-                  value={toDate}
-                  onChange={(event) => setToDate(event.target.value)}
-                  className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-700 outline-none transition focus:border-[#0077B6] focus:ring-2 focus:ring-[#0077B6]/10 shadow-2xs"
-                />
-              </label>
+      {/* Executive Header Toolbar (doctor-department merges this into its single compact bar) */}
+      {!isDoctorDepartment && (
+        <header className={type === "visit-analytics" ? "report-workspace-bar" : "shrink-0 border-b border-slate-200/80 bg-white px-4 py-3 shadow-2xs"}>
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <h1 className={`${type === "visit-analytics" ? "text-sm font-semibold text-slate-500" : "text-xl font-extrabold text-slate-900"} tracking-tight flex items-center gap-2`}>
+                <BarChart3 size={22} className="text-[#0077B6]" />
+                {title}
+              </h1>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={loadSummary}
-                disabled={summaryLoading || !type}
-                className="h-8 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0077B6] hover:bg-[#006093] px-3.5 text-xs font-bold text-white shadow-2xs transition active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {summaryLoading ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-                Tải dữ liệu
-              </button>
-              <button
-                type="button"
-                onClick={handleExport}
-                disabled={exporting || !type || !permission.canExport}
-                className="h-8 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3.5 text-xs font-bold text-white shadow-2xs transition active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {exporting ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-                Xuất file CSV
-              </button>
-            </div>
+            {/* Module Selector (Combobox for test accessibility & quick switcher) */}
+            {reportSelector}
           </div>
-        )}
-      </header>
+
+          {!hasOwnFilters && (
+            <div className="mt-4 pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 text-sm font-bold text-slate-600">
+                  <span>Từ:</span>
+                  <input
+                    type="date"
+                    value={fromDate}
+                    onChange={(event) => setFromDate(event.target.value)}
+                    className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-semibold text-slate-700 outline-none transition focus:border-[#0077B6] focus:ring-2 focus:ring-[#0077B6]/10 shadow-2xs"
+                  />
+                </label>
+
+                <label className="inline-flex items-center gap-2 text-sm font-bold text-slate-600">
+                  <span>Đến:</span>
+                  <input
+                    type="date"
+                    value={toDate}
+                    onChange={(event) => setToDate(event.target.value)}
+                    className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-sm font-semibold text-slate-700 outline-none transition focus:border-[#0077B6] focus:ring-2 focus:ring-[#0077B6]/10 shadow-2xs"
+                  />
+                </label>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={loadSummary}
+                  disabled={summaryLoading || !type}
+                  className="h-9 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0077B6] hover:bg-[#006093] px-3.5 text-sm font-bold text-white shadow-2xs transition active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {summaryLoading ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+                  Tải dữ liệu
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExport}
+                  disabled={exporting || !type || !permission.canExport}
+                  className="h-9 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3.5 text-sm font-bold text-white shadow-2xs transition active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {exporting ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+                  Xuất file CSV
+                </button>
+              </div>
+            </div>
+          )}
+        </header>
+      )}
 
       {/* Main Workspace Body */}
-      <section className={type === "visit-analytics" ? "report-analytics-host" : "min-h-0 flex-1 overflow-y-auto bg-slate-50/60 p-6 space-y-6"}>
+      <section className={isAnalytics ? "report-analytics-host" : `min-h-0 flex-1 overflow-y-auto bg-slate-50/60 ${isDoctorDepartment ? "" : "p-6 space-y-6"}`}>
         {error && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-bold text-rose-800 flex items-start gap-3 shadow-2xs">
             <AlertCircle size={18} className="shrink-0 mt-0.5 text-rose-600" />
@@ -395,8 +415,14 @@ export function ReportWorkspace({ defaultType = "", title = "Báo cáo & Thống
           </div>
         )}
 
-        {type === "visit-analytics" ? (
+        {isAnalytics ? (
           <VisitAnalytics canExport={permission.canExport} />
+        ) : isDoctorDepartment ? (
+          <DoctorDepartmentReport
+            canExport={permission.canExport}
+            workspaceTitle={title}
+            reportSelector={reportSelector}
+          />
         ) : !reports.length ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-2xs">
             <FileSpreadsheet size={40} className="mx-auto text-slate-300 mb-3" />
@@ -408,7 +434,7 @@ export function ReportWorkspace({ defaultType = "", title = "Báo cáo & Thống
         ) : (
           <div className="space-y-6">
             {/* Header timeframe tag */}
-            <div className="bg-white rounded-xl px-4 py-2.5 border border-slate-200 flex flex-wrap items-center justify-between text-xs text-slate-500 shadow-2xs">
+            <div className="bg-white rounded-xl px-4 py-2.5 border border-slate-200 flex flex-wrap items-center justify-between gap-1 text-sm text-slate-600 shadow-2xs">
               <span className="flex items-center gap-1.5 font-bold text-slate-700">
                 <Calendar size={14} className="text-[#0077B6]" />
                 Đang hiển thị: {REPORT_LABELS[type] || selectedReport?.label || "Báo cáo nghiệp vụ"}
@@ -444,7 +470,7 @@ export function ReportWorkspace({ defaultType = "", title = "Báo cáo & Thống
                         {config.icon}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                        <span className="block text-xs font-bold uppercase tracking-wide text-slate-600">
                           {item.label}
                         </span>
                         <span
@@ -485,9 +511,9 @@ export function ReportWorkspace({ defaultType = "", title = "Báo cáo & Thống
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-left text-sm">
-                    <thead className="bg-slate-50/90 text-slate-400 border-b border-slate-200">
+                    <thead className="bg-slate-50/90 text-slate-600 border-b border-slate-200">
                       <tr>
-                        <th className="px-5 py-2.5 text-[10px] font-bold uppercase tracking-wider">Trạng thái</th>
+                        <th className="px-5 py-2.5 text-xs font-bold uppercase tracking-wide">Trạng thái</th>
                         <th className="px-5 py-2.5 text-right text-[10px] font-bold uppercase tracking-wider w-56">
                           Số lượng hồ sơ
                         </th>
@@ -501,7 +527,7 @@ export function ReportWorkspace({ defaultType = "", title = "Báo cáo & Thống
                           <tr key={row.status || "empty"} className="hover:bg-slate-50/60 transition-colors">
                             <td className="px-5 py-3">
                               <span
-                                className={`inline-flex items-center rounded-lg px-2.5 py-1 text-xs font-bold border ${getStatusTone(
+                                className={`inline-flex items-center rounded-lg px-2.5 py-1 text-sm font-bold border ${getStatusTone(
                                   row.status
                                 )}`}
                               >
@@ -516,8 +542,8 @@ export function ReportWorkspace({ defaultType = "", title = "Báo cáo & Thống
                                     style={{ width: `${Math.max(4, pct)}%` }}
                                   />
                                 </div>
-                                <span className="font-mono text-xs font-bold text-slate-800">{count}</span>
-                                <span className="font-mono text-[11px] text-slate-400 w-9 text-right">{pct}%</span>
+                                <span className="font-mono text-sm font-bold text-slate-800">{count}</span>
+                                <span className="font-mono text-xs text-slate-600 w-9 text-right">{pct}%</span>
                               </div>
                             </td>
                           </tr>

@@ -79,7 +79,9 @@ namespace DACN.Controllers
                 .AnyAsync(x => x.IdKetQua == kq.Id && x.GiaTri != null && x.GiaTri.Trim() != "");
         }
 
-        private async Task<bool> IsDvktPaidAsync(long idChiDinh)
+        private IConfiguration Config => HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        private Task<bool> IsDvktPaidAsync(long idChiDinh) => Paid(_db,idChiDinh);
+        internal static async Task<bool> Paid(DACNDbContext _db,long idChiDinh)
         {
             return await (
                 from cd in _db.ChiDinhDvkts
@@ -98,7 +100,8 @@ namespace DACN.Controllers
             => StatusCode(StatusCodes.Status402PaymentRequired, new
             {
                 code = "DVKT_CHUA_THANH_TOAN",
-                message = "Bệnh nhân chưa đóng tiền dịch vụ kỹ thuật. Vui lòng hoàn tất thanh toán trước khi thực hiện và trả kết quả."
+                ma = "CS02_CHUA_THANH_TOAN", thong_bao = ClinicPolicy.PaymentRequired,
+                message = ClinicPolicy.PaymentRequired
             });
 
         // ============================================================
@@ -135,7 +138,8 @@ namespace DACN.Controllers
                 join lk in _db.LanKhams on cd.IdLanKham equals lk.Id
                 join bn in _db.BenhNhans on lk.IdBenhNhan equals bn.Id
 
-                join dvp in _db.DvktPhongs on dv.Id equals dvp.IdDvkt into grp1
+                join dvp in _db.DvktPhongs.Where(x => x.IdPhongNavigation != null && x.IdPhongNavigation.HoatDong != false)
+                    on dv.Id equals dvp.IdDvkt into grp1
                 from dvp in grp1.DefaultIfEmpty()
 
                 join p in _db.PhongThucHiens on dvp.IdPhong equals p.Id into grp2
@@ -191,7 +195,8 @@ namespace DACN.Controllers
                 join lk in _db.LanKhams on cd.IdLanKham equals lk.Id
                 join bn in _db.BenhNhans on lk.IdBenhNhan equals bn.Id
 
-                join dvp in _db.DvktPhongs on dv.Id equals dvp.IdDvkt into grp1
+                join dvp in _db.DvktPhongs.Where(x => x.IdPhongNavigation != null && x.IdPhongNavigation.HoatDong != false)
+                    on dv.Id equals dvp.IdDvkt into grp1
                 from dvp in grp1.DefaultIfEmpty()
 
                 join p in _db.PhongThucHiens on dvp.IdPhong equals p.Id into grp2
@@ -284,6 +289,7 @@ namespace DACN.Controllers
                 GioiTinh = x.bn.GioiTinh,
 
                 trangThai = x.cd.TrangThai,
+                xacNhanLuc=x.kq!=null?x.kq.XacNhanLuc:null,
                 trangThaiKQ = x.kq != null ? x.kq.TrangThai : "draft",
                 x.cd.HoanThanhLuc,
 
@@ -307,26 +313,24 @@ namespace DACN.Controllers
 
             var ktvId = GetKtvId();
 
-            // Chỉ cho nhận nếu pending và chưa có người thực hiện
-            var cd = await _db.ChiDinhDvkts
+            await using var transaction = await _db.Database.BeginTransactionAsync();
+            var receivedAt = DateTime.Now;
+            var affected = await _db.ChiDinhDvkts
                 .Where(x => x.Id == id
                             && x.TrangThai == TRANG_THAI_PENDING
                             && x.IdNguoiThucHien == null)
-                .SingleOrDefaultAsync();
+                .ExecuteUpdateAsync(update => update
+                    .SetProperty(x => x.TrangThai, TRANG_THAI_PROCESSING)
+                    .SetProperty(x => x.IdNguoiThucHien, ktvId)
+                    .SetProperty(x => x.NhanLuc, receivedAt));
 
-            if (cd == null)
-            {
+            if (affected == 0)
                 return Conflict("DVKT đã được nhận bởi người khác hoặc không ở trạng thái chờ.");
-            }
 
-            cd.TrangThai = TRANG_THAI_PROCESSING;
-            cd.IdNguoiThucHien = ktvId;
-            cd.NhanLuc = DateTime.Now;
-
-            await _db.SaveChangesAsync();
             await AddLog(id, "nhan", "Nhận DVKT để thực hiện");
+            await transaction.CommitAsync();
 
-            return Ok(new { message = "Đã nhận DVKT.", id = cd.Id, cd.TrangThai });
+            return Ok(new { message = "Đã nhận DVKT.", id, TrangThai = TRANG_THAI_PROCESSING });
         }
 
         // ============================================================
@@ -385,6 +389,12 @@ namespace DACN.Controllers
             if (cd.TrangThai != TRANG_THAI_PROCESSING && cd.TrangThai != TRANG_THAI_DONE)
                 return BadRequest("Chỉ được nhập kết quả khi DVKT đang thực hiện hoặc đã hoàn thành.");
 
+            var kind=FormRules.Template(await _db.Dvkts.FindAsync(cd.IdDvkt));
+            if(kind==null)return UnprocessableEntity(new {message="Chưa cấu hình loại dịch vụ cho mẫu kết quả."});
+            if(kind=="CT" && (dto.LanChup is <=0 || dto.DiUngCt?.Length>500 || dto.DanDoCt?.Length>1000 || dto.KetLuanCt?.Length>2000))
+                return BadRequest(new{message="Kiểm tra lần chụp và độ dài nội dung CT."});
+            if(kind=="CT" && dto.BacSiDocId is long reviewer && (reviewer==ktvId || !await CtReviewController.Eligible(_db,Config,reviewer)))
+                return ForbiddenMessage("Bác sĩ chưa được phân quyền đọc CT.");
             // Check đã có kết quả chưa
             var kq = await _db.DvktKetQuas
                 .FirstOrDefaultAsync(x => x.IdChiDinhDvkt == cd.Id);
@@ -416,6 +426,13 @@ namespace DACN.Controllers
                 kq.ThoiGianThucHien = DateTime.Now;
             }
 
+            kq.MauKetQua=kind;
+            kq.NhapLuc=DateTime.Now;
+            kq.NguoiNhapId=ktvId;
+            if(kind=="CT"){
+                kq.LanChup=dto.LanChup; kq.BacSiDocId=dto.BacSiDocId;
+                kq.KetLuanCt=dto.KetLuanCt; kq.DanDoCt=dto.DanDoCt; kq.DiUngCt=dto.DiUngCt;
+            }
             await _db.SaveChangesAsync();
             await AddLog(cd.Id, "ket_qua_tong", "Nhập/ cập nhật kết quả tổng DVKT");
 
@@ -609,6 +626,12 @@ namespace DACN.Controllers
                 },
                 ketQuaId = kq?.Id,
 
+                mauKetQua = FormRules.Template(dvkt),
+                bacSiDoc = FormRules.Template(dvkt)=="CT" ? await CtReviewController.Doctors(_db,Config)
+                    .Where(x=>x.Id!=ktvId).Select(x=>new{x.Id,x.HoTen}).ToListAsync() : null,
+                ct = new {lanChup=kq?.LanChup,bacSiDocId=kq?.BacSiDocId,diUngCt=kq?.DiUngCt,
+                    ketLuanCt=kq?.KetLuanCt,danDoCt=kq?.DanDoCt},
+                xacNhanLuc=kq?.XacNhanLuc,
                 ketQuaTong = kq?.KetQuaText,
                 fileUrl = kq?.FileUrl,
                 trangThai = kq?.TrangThai ?? "draft",
@@ -656,6 +679,10 @@ namespace DACN.Controllers
             if (!duChiTieu)
                 return BadRequest("Chưa nhập đầy đủ kết quả các chỉ tiêu bắt buộc.");
 
+            var kind=FormRules.Template(await _db.Dvkts.FindAsync(cd.IdDvkt));
+            if(kind==null || kind!=kq.MauKetQua)return UnprocessableEntity(new {message="Cần cấu hình loại dịch vụ và lưu lại kết quả."});
+            if(kind=="CT" && !CtReviewController.Ready(cd,kq))
+                return BadRequest(new {message="Thiếu chỉ định, lần chụp, mô tả, kết luận, lời dặn hoặc bác sĩ đọc CT."});
             kq.TrangThai = KQ_STATUS_APPROVED;
             kq.ThoiGianThucHien = DateTime.Now;
 
@@ -690,7 +717,7 @@ namespace DACN.Controllers
                 return BadRequest("Chỉ được hủy duyệt khi kết quả đang ở trạng thái đã duyệt.");
 
             kq.TrangThai = KQ_STATUS_COMPLETED;
-
+            kq.XacNhanLuc=null;
             await _db.SaveChangesAsync();
             await AddLog(id, "huy_duyet", "Hủy duyệt để mở lại kết quả cho chỉnh sửa");
 
@@ -729,23 +756,16 @@ namespace DACN.Controllers
                 return BadRequest("Chưa có nội dung kết quả để gửi.");
 
             // ====== 1) TẠO PDF ======
-            var pdfController = new ThucHienDVKTPDFController(_db, _environment);
-            var pdfFile = await pdfController.Export(id) as FileContentResult;
+            var pdfController = new ThucHienDVKTPDFController(_db, _environment){ControllerContext=ControllerContext};
+            var render=await pdfController.RenderAsync(id,true);
+            if(render is not FileContentResult pdfFile)return render;
 
-            if (pdfFile == null)
-                return BadRequest("Không thể tạo PDF.");
-
-            // ====== 2) LƯU PDF VÀO WWWROOT ======
-            var folder = Path.Combine(_environment.WebRootPath ?? Path.Combine(_environment.ContentRootPath, "wwwroot"), "pdf-ketqua");
-            if (!Directory.Exists(folder))
-                Directory.CreateDirectory(folder);
-
-            var fileName = $"KETQUA_DVKT_{id}_{DateTime.Now:yyyyMMddHHmmss}.pdf";
-            var filePath = Path.Combine(folder, fileName);
+            var filePath = ClinicalResultFiles.PathFor(_environment, id);
+            Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
 
             await System.IO.File.WriteAllBytesAsync(filePath, pdfFile.FileContents);
 
-            var fileUrl = $"/pdf-ketqua/{fileName}";
+            var fileUrl = $"/api/pdf/dvkt/{id}";
 
             // ====== 3) CẬP NHẬT DB ======
             kq.FileUrl = fileUrl;
@@ -859,9 +879,8 @@ namespace DACN.Controllers
                 .FirstOrDefaultAsync(x => x.Id == id);
 
             // gọi lại controller PDF cũ
-            var pdfCtrl = new ThucHienDVKTPDFController(_db, _environment);
-
-            var file = await pdfCtrl.Export(id); // file = FileContentResult
+            var pdfCtrl = new ThucHienDVKTPDFController(_db, _environment) { ControllerContext = ControllerContext };
+            var file = await pdfCtrl.Export(id, download: true);
 
             if (file is FileContentResult pdfFile)
             {
@@ -934,6 +953,11 @@ namespace DACN.Controllers
     // DTOs GỢI Ý (BẠN DÙNG DTO SẴN CÓ THÌ CÓ THỂ BỎ QUA PHẦN NÀY)
     public class CreateKetQuaDVKTDto
     {
+        public long? BacSiDocId {get;set;}
+        public int? LanChup {get;set;}
+        public string? KetLuanCt {get;set;}
+        public string? DanDoCt {get;set;}
+        public string? DiUngCt {get;set;}
         public long IdChiDinhDVKT { get; set; }
         public string? KetQuaText { get; set; }
         public string? FileUrl { get; set; }

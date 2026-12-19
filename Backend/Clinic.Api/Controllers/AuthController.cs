@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -41,6 +42,7 @@ namespace Clinic.Api.Controllers
         // ============================
         // POST api/auth/register
         // ============================
+        [AllowAnonymous]
         [HttpPost("register")]
         public async Task<IActionResult> Register([FromBody] RegisterRequest req)
         {
@@ -102,6 +104,7 @@ namespace Clinic.Api.Controllers
         // ============================
         // GET api/auth/roles
         // ============================
+        [RequireFeature("NGUOI_DUNG")]
         [HttpGet("roles")]
         public async Task<IActionResult> GetRoles()
         {
@@ -120,6 +123,7 @@ namespace Clinic.Api.Controllers
         // ============================
         // POST api/auth/login
         // ============================
+        [AllowAnonymous]
         [HttpPost("login")]
         public async Task<IActionResult> Login([FromBody] LoginRequest req)
         {
@@ -244,9 +248,10 @@ namespace Clinic.Api.Controllers
         // GET api/auth/me?id=4
         // ============================
         [HttpGet("me")]
-        public async Task<IActionResult> Me([FromQuery] long id)
+        public async Task<IActionResult> Me([FromQuery(Name = "id")] long? requestedId)
         {
-            if (id <= 0) return BadRequest("Thiếu id.");
+            var id = User.ActorId();
+            if (id <= 0 || (requestedId.HasValue && requestedId != id)) return Forbid();
 
             var user = await _db.NguoiDungs
                 .Include(u => u.NguoiDungVaiTros)
@@ -276,7 +281,7 @@ namespace Clinic.Api.Controllers
         [RequestSizeLimit(5 * 1024 * 1024)]
         public async Task<IActionResult> UploadAvatar(long id, IFormFile? file)
         {
-            if (id <= 0) return BadRequest("Thiếu id.");
+            if (id <= 0 || id != User.ActorId()) return Forbid();
             if (file == null || file.Length == 0) return BadRequest("Vui lòng chọn ảnh.");
             if (file.Length > 5 * 1024 * 1024) return BadRequest("Ảnh vượt quá 5MB.");
 
@@ -333,7 +338,7 @@ namespace Clinic.Api.Controllers
         [HttpPut("me/{id:long}")]
         public async Task<IActionResult> UpdateMe(long id, [FromBody] UpdateProfileRequest req)
         {
-            if (id <= 0) return BadRequest("Thiếu id.");
+            if (id <= 0 || id != User.ActorId()) return Forbid();
 
             var user = await _db.NguoiDungs
                 .Include(u => u.NguoiDungVaiTros)

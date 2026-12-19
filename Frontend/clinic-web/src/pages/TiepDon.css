@@ -1,0 +1,131 @@
+.reception-viewport {
+  container-type: size;
+}
+
+.reception-fields {
+  --row-gap: 12px;
+  --column-gap: clamp(10px, 0.85vw, 18px);
+  --control-height: 38px;
+  --label-size: 13px;
+  --input-size: 15px;
+  --heading-height: 36px;
+  display: grid;
+  gap: var(--row-gap);
+  min-height: 100%;
+}
+
+/* Scale to the space left below the toolbar, including when it wraps. */
+@container (min-width: 1200px) {
+  .reception-fields {
+    --row-gap: clamp(6px, 5cqh - 20px, 1.65cqh);
+    --control-height: clamp(32px, 5.35cqh, 48px);
+    --label-size: clamp(12px, 1.85cqh, 15px);
+    --input-size: clamp(14px, 2.05cqh, 17px);
+    --heading-height: clamp(28px, 4.8cqh, 44px);
+  }
+}
+
+.reception-fields .reception-toggle {
+  font-size: clamp(10px, 0.7vw, 12px);
+}
+
+.reception-heading {
+  min-height: var(--heading-height);
+  padding-inline: var(--column-gap);
+  font-size: var(--input-size);
+}
+
+.reception-rows {
+  display: grid;
+  flex: 1;
+  align-content: space-around;
+  padding: var(--row-gap) var(--column-gap);
+  gap: var(--row-gap);
+}
+
+.reception-rows > .grid,
+.reception-priority {
+  gap: var(--row-gap) var(--column-gap);
+}
+
+.reception-rows label {
+  min-width: 0;
+}
+
+.reception-rows label > span:first-child {
+  margin-bottom: 0.25em;
+  font-size: var(--label-size);
+  line-height: 1.35;
+}
+
+.reception-rows :is(input:not([type="checkbox"]), textarea, .reception-select) {
+  display: block;
+  height: var(--control-height);
+  transition-property: border-color, color, background-color, box-shadow;
+  font-size: var(--input-size);
+  line-height: 1.35;
+}
+
+.reception-rows :is(input, textarea, .reception-select):focus-visible {
+  outline: 2px solid #68b9e780;
+  outline-offset: 1px;
+}
+
+.reception-rows :is(input, textarea)::placeholder {
+  color: #92a4b6;
+}
+
+.reception-rows textarea {
+  padding-block: calc((var(--control-height) - 1.35em - 2px) / 2);
+}
+
+.reception-priority label {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  border: 1px solid #dbe5ef;
+  border-radius: 8px;
+  color: #384e67;
+  gap: 0.6em;
+  padding-inline: var(--column-gap);
+  font-size: var(--input-size);
+  cursor: pointer;
+}
+
+.reception-priority input {
+  width: 1.1em;
+  height: 1.1em;
+  accent-color: #0077b6;
+}
+
+@media (max-width: 767px) {
+  .reception-toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .reception-tabs, .reception-toolbar > button:nth-of-type(n+3) {
+    grid-column: 1 / -1;
+  }
+
+  .reception-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+
+  .reception-tabs button {
+    justify-content: center;
+    white-space: nowrap;
+    padding: 0;
+    font-size: clamp(11px, 3.25vw, 13px);
+  }
+
+  .reception-tabs svg {
+    display: none;
+  }
+
+  .reception-heading {
+    padding-block: 5px;
+  }
+}

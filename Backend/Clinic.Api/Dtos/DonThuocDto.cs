@@ -13,6 +13,10 @@ namespace Clinic.Api.Dtos
         public long IdBacSi { get; set; }
         public int SoNgayUong { get; set; }
         public string? GhiChu { get; set; }
+        public string? NguoiDuaTre { get; set; }
+        public double? CanNangKe { get; set; }
+        public string? MaBaoHiem { get; set; }
+        public string? LienHeKe { get; set; }
         public string? LoiDan { get; set; }
 
         public List<DonThuocChiTietCreateDto> ChiTiet { get; set; } = new();
@@ -25,6 +29,10 @@ namespace Clinic.Api.Dtos
         public string? DonVi { get; set; }
         public string? DungTich { get; set; }
 
+        public string? HoatChatKe {get;set;}
+        public string? HamLuongKe {get;set;}
+        public string? DuongDung { get; set; }
+        public string? LoaiTen { get; set; }
         public int? Sang { get; set; }
         public int? Trua { get; set; }
         public int? Chieu { get; set; }

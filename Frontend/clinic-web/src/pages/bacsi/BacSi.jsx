@@ -1,3 +1,4 @@
+import CtReview from "./components/CtReview";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
 
@@ -21,6 +22,7 @@ import LichSuKham from "./components/LichSuKham";
 import ModalChiDinhDVKT from "./modals/modalbacsichidinhDVKT/ModalChiDinhDVKT";
 import ModalKeDonThuoc from "./modals/ModalKeDonThuoc";
 import ModalXacNhanHuy from "./modals/ModalXacNhanHuy";
+import ModalDichVuKham from "./modals/ModalDichVuKham";
 
 function safeJson(key) {
   try {
@@ -129,6 +131,7 @@ export default function BacSi() {
   const [filter, setFilter] = useState("CHO_KHAM");
   const [openKeDon, setOpenKeDon] = useState(false);
   const [openChiDinh, setOpenChiDinh] = useState(false);
+  const [examServiceVisitId, setExamServiceVisitId] = useState(null);
   const [donThuoc, setDonThuoc] = useState(null);
   const [selectingId, setSelectingId] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -371,6 +374,7 @@ export default function BacSi() {
         <div className="h-1 shrink-0 rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-500" />
 
         <div className="mt-3 flex shrink-0 flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm">
+          <CtReview />
           <span className="text-sm font-bold text-slate-700">Phòng làm việc</span>
           <select
             value={idPhong || ""}
@@ -410,6 +414,8 @@ export default function BacSi() {
               permission={permission}
               onOpenKeDon={handleOpenKeDon}
               onOpenChiDinh={handleOpenChiDinh}
+              onOpenExamServices={() => setExamServiceVisitId(selected.id)}
+              examServiceLoading={selectingId === selected?.id}
               refresh={async () => {
                 await refreshLists();
                 if (selected?.id) await fetchDonTheoLanKham(selected.id, setDonThuoc);
@@ -421,6 +427,10 @@ export default function BacSi() {
           <LichSuKham list={lichSu} selectedId={selected?.id} onSelect={handleSelectHistory} />
         </div>
       </div>
+
+      {examServiceVisitId && (
+        <ModalDichVuKham key={examServiceVisitId} visitId={examServiceVisitId} onClose={() => setExamServiceVisitId(null)} />
+      )}
 
       {openChiDinh && (
         <ModalChiDinhDVKT

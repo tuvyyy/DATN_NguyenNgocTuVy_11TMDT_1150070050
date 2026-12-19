@@ -61,7 +61,7 @@ public class HoSoTrangThaiService : IHoSoTrangThaiService
     {
         [""] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { MoiTao, DaTiepDon, ChoDichVu },
         [MoiTao] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DaTiepDon, ChoDichVu, DaHuy },
-        [DaTiepDon] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ChoDichVu, ChoChuyenKhu, DaHuy },
+        [DaTiepDon] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ChoDichVu, ChoKham, ChoChuyenKhu, DaHuy },
         [ChoDichVu] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DichVuNhap, ChoThanhToan, ChoKham, ChoChuyenKhu, DaHuy },
         [DichVuNhap] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ChoDichVu, ChoThanhToan, ChoKham, ChoChuyenKhu, DaHuy },
         [ChoThanhToan] = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { DaThanhToan, ChoChuyenKhu, DaHuy },
@@ -244,6 +244,7 @@ public class HoSoTrangThaiService : IHoSoTrangThaiService
     public bool CanCancelEncounter(string? status, string? roleCode = null)
     {
         var normalized = NormalizeStatus(status);
+        if (IsCancelled(normalized)) return false;
         var role = (roleCode ?? string.Empty).Trim().ToUpperInvariant();
         if (role == "ADMIN" || role == "QUAN_TRI") return normalized != DaDong;
 

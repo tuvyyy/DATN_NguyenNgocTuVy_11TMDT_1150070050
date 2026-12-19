@@ -1,9 +1,12 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Clinic.Api.Data;
+using Clinic.Api.Services;
 
 [ApiController]
-[Route("api/[controller]")]
+[RequireFeature("KHAM_BENH")]
+    [Route("api/[controller]")]
 public class ThuocController : ControllerBase
 {
     private readonly DACNDbContext _db;
@@ -26,7 +29,7 @@ public class ThuocController : ControllerBase
                 x.Ten,
                 x.HamLuong,
                 x.HoatChat,
-                x.LoaiThuoc,
+                LoaiThuoc = MedicineCategory.ForDisplay(x.LoaiThuoc, x.IdNhomNavigation != null ? x.IdNhomNavigation.Ten : null),
                 x.DonVi,
                 x.DonGia,
                 x.SoLuongTon,

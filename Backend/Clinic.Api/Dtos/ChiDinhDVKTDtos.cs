@@ -2,6 +2,7 @@ namespace Clinic.Api.Dtos
 {
     public class CreateChiDinhDVKTDto
     {
+        public string? ChanDoanChiDinh {get;set;}
         public long IdLanKham { get; set; }
         public long? IdBacSi { get; set; }
         public long IdDVKT { get; set; }

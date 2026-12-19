@@ -65,7 +65,6 @@ public partial class TiepDonV2Controller : ControllerBase
     private static readonly Dictionary<string, string> DoiTuongThanhToanCatalog = new(StringComparer.OrdinalIgnoreCase)
     {
         ["tuphi"] = "Tự phí",
-        ["baohiem"] = "Bảo hiểm",
         ["dichvuyeucau"] = "Dịch vụ yêu cầu",
         ["congtychitra"] = "Công ty chi trả",
         ["miengiam"] = "Miễn giảm"
@@ -637,7 +636,7 @@ public partial class TiepDonV2Controller : ControllerBase
                 });
             }
 
-            var previousIntake = DeserializeEncounterMeta(hoSoUpdate.GhiChu);
+            var previousIntake = DeserializeEncounterMeta(hoSoUpdate.GhiChu, out var legacyInsurance);
             if (HasFinancialClassificationChanged(previousIntake, intake))
             {
                 var encounterVisitIds = hoSoUpdate.LanKhams.Select(x => x.Id).ToList();
@@ -664,7 +663,7 @@ public partial class TiepDonV2Controller : ControllerBase
                     return Conflict(new
                     {
                         state = "ENCOUNTER_FINANCIAL_CLASSIFICATION_LOCKED",
-                        message = "Hồ sơ đã sinh hóa đơn. Không được đổi nguồn tiếp nhận, loại khám, đối tượng thanh toán hoặc thông tin BHYT trực tiếp vì có thể làm sai giá. Vui lòng hủy/lập lại phiếu theo quy trình điều chỉnh.",
+                        message = "Hồ sơ đã sinh hóa đơn. Không được đổi nguồn tiếp nhận, loại khám hoặc đối tượng thanh toán trực tiếp vì có thể làm sai giá. Vui lòng hủy/lập lại phiếu theo quy trình điều chỉnh.",
                         invoices = openInvoices
                     });
                 }
@@ -698,7 +697,7 @@ public partial class TiepDonV2Controller : ControllerBase
 
             hoSoUpdate.IdKhuTiepDon = areaSelection.Area.Id;
             hoSoUpdate.IdQuayTiepDon = areaSelection.Counter?.Id;
-            hoSoUpdate.GhiChu = SerializeEncounterMeta(intake);
+            hoSoUpdate.GhiChu = SerializeEncounterMeta(intake, legacyInsurance);
             hoSoUpdate.UpdatedAt = now;
 
             if (isCrossAreaUpdate)
@@ -769,13 +768,12 @@ public partial class TiepDonV2Controller : ControllerBase
             lanKhamUpdate.LyDo = intake?.LyDoKham;
             lanKhamUpdate.UpdatedAt = now;
 
-            if (dto.SinhHieu != null)
+            var measurementUpdate = dto.SinhHieu;
+            if (measurementUpdate != null && (HasVitalMeasurements(measurementUpdate) || lanKhamUpdate.IdSinhHieu.HasValue))
             {
-                var existingVital = lanKhamUpdate.IdSinhHieu.HasValue
-                    ? await _db.SinhHieus.FirstOrDefaultAsync(x => x.Id == lanKhamUpdate.IdSinhHieu.Value)
-                    : await _db.SinhHieus
-                        .OrderByDescending(x => x.ThoiGianDo)
-                        .FirstOrDefaultAsync(x => x.IdLanKham == lanKhamUpdate.Id);
+                var existingVital = await _db.SinhHieus.Where(x => x.IdLanKham == lanKhamUpdate.Id)
+                    .OrderByDescending(x => x.Id == lanKhamUpdate.IdSinhHieu)
+                    .ThenByDescending(x => x.ThoiGianDo).FirstOrDefaultAsync();
 
                 if (existingVital == null)
                 {
@@ -786,6 +784,8 @@ public partial class TiepDonV2Controller : ControllerBase
                     };
                     _db.SinhHieus.Add(existingVital);
                 }
+
+                lanKhamUpdate.IdSinhHieuNavigation = existingVital;
 
                 existingVital.NhietDo = dto.SinhHieu.NhietDo;
                 existingVital.HuyetApTamThu = dto.SinhHieu.HuyetApTamThu;
@@ -843,6 +843,12 @@ public partial class TiepDonV2Controller : ControllerBase
 
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
 
+        if (!await EncounterWriteLock.TryAcquireAsync(_db, HttpContext.RequestAborted))
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                state = "ENCOUNTER_CREATE_BUSY",
+                message = "Hệ thống đang tạo hồ sơ tiếp đón. Vui lòng thử lại."
+            });
         if (matchedAppointment != null)
         {
             var claimed = await _db.DatLiches
@@ -873,7 +879,6 @@ public partial class TiepDonV2Controller : ControllerBase
                     && h.NgayTao.HasValue
                     && h.NgayTao.Value.Date < today)
                 .OrderByDescending(h => h.NgayTao)
-                .Take(20)
                 .ToListAsync())
             .FirstOrDefault(h => _status.IsActiveReceptionFlow(h.TrangThai));
 
@@ -905,13 +910,19 @@ public partial class TiepDonV2Controller : ControllerBase
         }
 
         var completedRecord = todayRecords.FirstOrDefault(r => _status.IsClosedOrCompleted(r.TrangThai));
+        if (completedRecord != null && !await new ClinicPolicy(_db).AllowRepeat(today))
+        {
+            await tx.RollbackAsync();
+            return Conflict(new { state = "ADDITIONAL_VISIT_DISABLED", ma = "CS01_TAT",
+                message = ClinicPolicy.Disabled, thong_bao = ClinicPolicy.Disabled });
+        }
         if (completedRecord != null && string.IsNullOrWhiteSpace(intake?.LyDoTaoThemLuotTrongNgay))
         {
             await tx.RollbackAsync();
             return Conflict(new
             {
                 state = "NEED_ADDITIONAL_VISIT_REASON",
-                message = "BĂ¡Â»â€¡nh nhÄ‚Â¢n Ă„â€˜Ä‚Â£ khÄ‚Â¡m xong trong ngÄ‚Â y. CĂ¡ÂºÂ§n nhĂ¡ÂºÂ­p lÄ‚Â½ do tĂ¡ÂºÂ¡o thÄ‚Âªm lĂ†Â°Ă¡Â»Â£t khÄ‚Â¡m.",
+                ma = "CS01_THIEU_LY_DO", message = ClinicPolicy.MissingReason, thong_bao = ClinicPolicy.MissingReason,
                 encounter = BuildEncounterRef(completedRecord)
             });
         }
@@ -1023,7 +1034,7 @@ public partial class TiepDonV2Controller : ControllerBase
         _db.LanKhams.Add(lanKham);
         await _db.SaveChangesAsync();
 
-        if (dto.SinhHieu != null)
+        if (dto.SinhHieu is { } measurement && HasVitalMeasurements(measurement))
         {
             var sh = new SinhHieu
             {
@@ -1099,7 +1110,7 @@ public partial class TiepDonV2Controller : ControllerBase
 
         if (req == null)
         {
-            return BadRequest(new { message = "ThiĂ¡ÂºÂ¿u thÄ‚Â´ng tin hĂ¡Â»Â§y hĂ¡Â»â€œ sĂ†Â¡." });
+            return BadRequest(new { message = "Thiếu thông tin hủy hồ sơ." });
         }
 
         var cancelReasonCatalog = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -1115,7 +1126,7 @@ public partial class TiepDonV2Controller : ControllerBase
         var reasonCode = Clean(req.MaLyDoHuy);
         if (!string.IsNullOrWhiteSpace(reasonCode) && !cancelReasonCatalog.ContainsKey(reasonCode))
         {
-            return BadRequest(new { message = "MÄ‚Â£ lÄ‚Â½ do hĂ¡Â»Â§y khÄ‚Â´ng hĂ¡Â»Â£p lĂ¡Â»â€¡." });
+            return BadRequest(new { message = "Mã lý do hủy không hợp lệ." });
         }
 
         var reasonText = Clean(req.LyDoHuy);
@@ -1126,18 +1137,20 @@ public partial class TiepDonV2Controller : ControllerBase
 
         if (string.IsNullOrWhiteSpace(reasonText))
         {
-            return BadRequest(new { message = "LÄ‚Â½ do hĂ¡Â»Â§y lÄ‚Â  bĂ¡ÂºÂ¯t buĂ¡Â»â„¢c." });
+            return BadRequest(new { message = "Lý do hủy là bắt buộc." });
         }
 
         if (string.Equals(reasonCode, "KHAC", StringComparison.OrdinalIgnoreCase)
             && string.IsNullOrWhiteSpace(req.GhiChu))
         {
-            return BadRequest(new { message = "ChĂ¡Â»Ân 'LÄ‚Â½ do khÄ‚Â¡c' thÄ‚Â¬ cĂ¡ÂºÂ§n nhĂ¡ÂºÂ­p ghi chÄ‚Âº." });
+            return BadRequest(new { message = "Chọn 'Lý do khác' cần nhập ghi chú." });
         }
 
         var actorId = GetCurrentUserId();
         var currentRole = GetCurrentRoleCode();
+        await using var tx = await _db.Database.BeginTransactionAsync();
         var hoSo = await _db.HoSoBenhAns
+            .FromSqlInterpolated($"SELECT * FROM dbo.ho_so_benh_an WITH (UPDLOCK, ROWLOCK) WHERE id = {id}")
             .Include(h => h.LanKhams)
                 .ThenInclude(l => l.LanKhamDichVus)
             .Include(h => h.LanKhams)
@@ -1146,13 +1159,16 @@ public partial class TiepDonV2Controller : ControllerBase
 
         if (hoSo == null)
         {
-            return NotFound(new { message = "KhÄ‚Â´ng tÄ‚Â¬m thĂ¡ÂºÂ¥y hĂ¡Â»â€œ sĂ†Â¡." });
+            return NotFound(new { message = "Không tìm thấy hồ sơ." });
         }
+
+        if (!actorId.HasValue || (hoSo.IdKhuTiepDon is int areaId && !await IsUserAllowedInAreaAsync(actorId.Value, areaId)))
+            return StatusCode(403, new { message = "Không được hủy hồ sơ ngoài khu tiếp đón được phân công." });
 
         var normalized = _status.NormalizeStatus(hoSo.TrangThai);
         if (!_status.CanCancelEncounter(normalized, currentRole))
         {
-            return BadRequest(new { message = "TrĂ¡ÂºÂ¡ng thÄ‚Â¡i hiĂ¡Â»â€¡n tĂ¡ÂºÂ¡i khÄ‚Â´ng cho phÄ‚Â©p hĂ¡Â»Â§y hĂ¡Â»â€œ sĂ†Â¡ tiĂ¡ÂºÂ¿p Ă„â€˜Ä‚Â³n." });
+            return BadRequest(new { message = "Trạng thái hiện tại không cho phép hủy hồ sơ tiếp đón." });
         }
 
         var guard = await GetEncounterMutationGuardAsync(hoSo.Id);
@@ -1166,8 +1182,6 @@ public partial class TiepDonV2Controller : ControllerBase
             });
         }
 
-        await using var tx = await _db.Database.BeginTransactionAsync();
-
         foreach (var lk in hoSo.LanKhams)
         {
             var lkStatus = (lk.TrangThai ?? string.Empty).Trim().ToUpperInvariant();
@@ -1175,14 +1189,14 @@ public partial class TiepDonV2Controller : ControllerBase
 
             lk.TrangThai = "DA_HUY";
             lk.UpdatedAt = DateTime.Now;
-            lk.GhiChu = AppendNote(lk.GhiChu, $"HĂ¡Â»Â§y tiĂ¡ÂºÂ¿p Ă„â€˜Ä‚Â³n: {reasonText}");
+            lk.GhiChu = AppendNote(lk.GhiChu, $"Hủy tiếp đón: {reasonText}");
 
             foreach (var line in lk.LanKhamDichVus)
             {
                 var lineStatus = (line.TrangThaiThucHien ?? string.Empty).Trim().ToUpperInvariant();
                 if (lineStatus is "HOAN_THANH" or "DA_HUY") continue;
                 line.TrangThaiThucHien = "DA_HUY";
-                line.GhiChu = AppendNote(line.GhiChu, $"HĂ¡Â»Â§y tĂ¡Â»Â« tiĂ¡ÂºÂ¿p Ă„â€˜Ä‚Â³n: {reasonText}");
+                line.GhiChu = AppendNote(line.GhiChu, $"Hủy từ tiếp đón: {reasonText}");
             }
 
             foreach (var cd in lk.ChiDinhDvkts)
@@ -1203,7 +1217,7 @@ public partial class TiepDonV2Controller : ControllerBase
         foreach (var hd in relatedInvoices)
         {
             hd.TrangThai = "HUY";
-            hd.GhiChu = AppendNote(hd.GhiChu, $"HĂ¡Â»Â§y hĂ¡Â»â€œ sĂ†Â¡ tiĂ¡ÂºÂ¿p Ă„â€˜Ä‚Â³n: {reasonText}");
+            hd.GhiChu = AppendNote(hd.GhiChu, $"Hủy hồ sơ tiếp đón: {reasonText}");
         }
 
         var transition = _status.ApplyTransition(
@@ -1230,7 +1244,7 @@ public partial class TiepDonV2Controller : ControllerBase
 
         return Ok(new
         {
-            message = "Ă„ÂÄ‚Â£ hĂ¡Â»Â§y hĂ¡Â»â€œ sĂ†Â¡ tiĂ¡ÂºÂ¿p Ă„â€˜Ä‚Â³n thÄ‚Â nh cÄ‚Â´ng.",
+            message = "Đã hủy hồ sơ tiếp đón thành công.",
             encounter = new { hoSo.Id, hoSo.MaHs, TrangThai = _status.NormalizeStatus(hoSo.TrangThai) }
         });
     }
@@ -1937,7 +1951,7 @@ public partial class TiepDonV2Controller : ControllerBase
                 },
                 canEditEncounter = _status.CanEditEncounter(status, currentRole),
                 canCancel = _status.CanCancelEncounter(status, currentRole),
-                canSelectService = _status.CanEditServiceOrder(status, currentRole),
+                canAssignRoom = CanAssignExamRoom(status),
             };
         }).ToList();
 
@@ -2345,12 +2359,7 @@ public partial class TiepDonV2Controller : ControllerBase
 
         return !IsLooseEqual(previous.NguonTiepNhan, current.NguonTiepNhan ?? string.Empty)
             || !IsLooseEqual(previous.LoaiKham, current.LoaiKham ?? string.Empty)
-            || !IsLooseEqual(previous.DoiTuongThanhToan, current.DoiTuongThanhToan ?? string.Empty)
-            || !IsLooseEqual(previous.InsuranceSoThe, current.InsuranceSoThe ?? string.Empty)
-            || previous.InsuranceNgayHetHan?.Date != current.InsuranceNgayHetHan?.Date
-            || !IsLooseEqual(previous.InsuranceNoiDangKyKcb, current.InsuranceNoiDangKyKcb ?? string.Empty)
-            || !IsLooseEqual(previous.InsuranceTuyenKham, current.InsuranceTuyenKham ?? string.Empty)
-            || !IsLooseEqual(previous.InsuranceGiayChuyenTuyen, current.InsuranceGiayChuyenTuyen ?? string.Empty);
+            || !IsLooseEqual(previous.DoiTuongThanhToan, current.DoiTuongThanhToan ?? string.Empty);
     }
 
     private static string ToLooseKey(string? value)
@@ -2675,42 +2684,12 @@ public partial class TiepDonV2Controller : ControllerBase
             errors["appointment_code"] = "Nguồn tiếp nhận là Đặt lịch thì cần mã lịch hẹn/check-in.";
         }
 
-        if (IsLooseEqual(info.DoiTuongThanhToan, "Bảo hiểm"))
-        {
-            if (string.IsNullOrWhiteSpace(info.InsuranceSoThe))
-            {
-                errors["so_the_bhyt"] = "Người bệnh thanh toán bằng BHYT cần nhập số thẻ BHYT.";
-            }
-
-            if (!info.InsuranceNgayHetHan.HasValue)
-            {
-                errors["han_bhyt"] = "Người bệnh BHYT cần nhập hạn thẻ BHYT.";
-            }
-            else if (info.InsuranceNgayHetHan.Value.Date < DateTime.Today)
-            {
-                errors["han_bhyt"] = "Thẻ BHYT đã hết hạn.";
-            }
-
-            if (string.IsNullOrWhiteSpace(info.InsuranceNoiDangKyKcb))
-            {
-                errors["noi_dang_ky_kcb"] = "Người bệnh BHYT cần nhập nơi đăng ký KCB ban đầu.";
-            }
-
-            if (string.IsNullOrWhiteSpace(info.InsuranceTuyenKham))
-            {
-                errors["tuyen_kham"] = "Người bệnh BHYT cần nhập tuyến khám.";
-            }
-            else if ((IsLooseEqual(info.InsuranceTuyenKham, "Chuyển tuyến")
-                    || IsLooseEqual(info.InsuranceTuyenKham, "Trái tuyến")
-                    || IsLooseEqual(info.NguonTiepNhan, "Chuyển tuyến"))
-                && string.IsNullOrWhiteSpace(info.InsuranceGiayChuyenTuyen))
-            {
-                errors["giay_chuyen_tuyen"] = "BHYT chuyển tuyến/trái tuyến cần nhập giấy chuyển tuyến hoặc ghi chú xử lý tuyến.";
-            }
-        }
-
         return errors;
     }
+
+    private static bool HasVitalMeasurements(SinhHieuDto dto) =>
+        dto.NhietDo.HasValue || dto.NhipTim.HasValue || dto.SpO2.HasValue || dto.NhipTho.HasValue ||
+        dto.HuyetApTamThu.HasValue || dto.HuyetApTamTruong.HasValue || dto.CanNang.HasValue || dto.ChieuCao.HasValue;
 
     private static Dictionary<string, string> ValidateVitalSigns(SinhHieuDto dto)
     {
@@ -2775,7 +2754,7 @@ public partial class TiepDonV2Controller : ControllerBase
         };
     }
 
-    private static string SerializeEncounterMeta(ReceptionInfoDto? info)
+    private static string SerializeEncounterMeta(ReceptionInfoDto? info, JsonElement? legacyInsurance = null)
     {
         var payload = new
         {
@@ -2801,14 +2780,6 @@ public partial class TiepDonV2Controller : ControllerBase
             additionalVisitReason = Clean(info?.LyDoTaoThemLuotTrongNgay),
             appointmentCode = Clean(info?.AppointmentCode),
             isAppointmentLate = info?.IsAppointmentLate,
-            insurance = new
-            {
-                soThe = Clean(info?.InsuranceSoThe),
-                ngayHetHan = info?.InsuranceNgayHetHan,
-                noiDangKyKcb = Clean(info?.InsuranceNoiDangKyKcb),
-                tuyenKham = Clean(info?.InsuranceTuyenKham),
-                giayChuyenTuyen = Clean(info?.InsuranceGiayChuyenTuyen)
-            },
             quickScreening = new
             {
                 diUngThuoc = Clean(info?.TinhTrangDiUngThuoc),
@@ -2817,11 +2788,19 @@ public partial class TiepDonV2Controller : ControllerBase
                 trieuChungNguyHiem = info?.TrieuChungNguyHiem ?? new List<string>()
             }
         };
-        return MetaPrefix + JsonSerializer.Serialize(payload);
+        // Giữ nguyên dữ liệu thẻ cũ khi sửa hồ sơ, không nhận từ yêu cầu tiếp đón.
+        if (legacyInsurance == null) return MetaPrefix + JsonSerializer.Serialize(payload);
+        var updated = JsonSerializer.SerializeToNode(payload)!.AsObject();
+        updated["insurance"] = JsonSerializer.SerializeToNode(legacyInsurance.Value);
+        return MetaPrefix + updated.ToJsonString();
     }
 
     private static ReceptionInfoDto DeserializeEncounterMeta(string? raw)
+        => DeserializeEncounterMeta(raw, out _);
+
+    private static ReceptionInfoDto DeserializeEncounterMeta(string? raw, out JsonElement? legacyInsurance)
     {
+        legacyInsurance = null;
         if (string.IsNullOrWhiteSpace(raw)) return new ReceptionInfoDto();
 
         if (!raw.StartsWith(MetaPrefix, StringComparison.Ordinal))
@@ -2837,6 +2816,8 @@ public partial class TiepDonV2Controller : ControllerBase
             var json = raw[MetaPrefix.Length..];
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
+            if (root.TryGetProperty("insurance", out var insurance) && insurance.ValueKind == JsonValueKind.Object)
+                legacyInsurance = insurance.Clone();
             var dto = new ReceptionInfoDto
             {
                 NguonTiepNhan = root.TryGetProperty("sourceType", out var source) ? source.GetString() : null,
@@ -2848,7 +2829,7 @@ public partial class TiepDonV2Controller : ControllerBase
                     && DateTime.TryParse(symptomAt.GetString(), out var parsedSymptomAt)
                         ? parsedSymptomAt
                         : null,
-                MucDoDau = root.TryGetProperty("painScore", out var pain) && pain.TryGetInt32(out var painScore)
+                MucDoDau = root.TryGetProperty("painScore", out var pain) && pain.ValueKind == JsonValueKind.Number && pain.TryGetInt32(out var painScore)
                     ? painScore
                     : null,
                 MucUuTien = root.TryGetProperty("priority", out var priority) ? priority.GetString() : null,
@@ -2874,20 +2855,6 @@ public partial class TiepDonV2Controller : ControllerBase
                 dto.MaQuayTiepDon = receptionArea.TryGetProperty("maQuay", out var maQuay) ? maQuay.GetString() : null;
                 dto.TenQuayTiepDon = receptionArea.TryGetProperty("tenQuay", out var tenQuay) ? tenQuay.GetString() : null;
                 dto.LyDoChuyenKhu = receptionArea.TryGetProperty("lyDoChuyenKhu", out var areaReason) ? areaReason.GetString() : null;
-            }
-
-            if (root.TryGetProperty("insurance", out var insurance) && insurance.ValueKind == JsonValueKind.Object)
-            {
-                dto.InsuranceSoThe = insurance.TryGetProperty("soThe", out var soThe) ? soThe.GetString() : null;
-                dto.InsuranceNoiDangKyKcb = insurance.TryGetProperty("noiDangKyKcb", out var noiKcb) ? noiKcb.GetString() : null;
-                dto.InsuranceTuyenKham = insurance.TryGetProperty("tuyenKham", out var tuyen) ? tuyen.GetString() : null;
-                dto.InsuranceGiayChuyenTuyen = insurance.TryGetProperty("giayChuyenTuyen", out var gct) ? gct.GetString() : null;
-                if (insurance.TryGetProperty("ngayHetHan", out var expiry)
-                    && expiry.ValueKind == JsonValueKind.String
-                    && DateTime.TryParse(expiry.GetString(), out var parsedExpiry))
-                {
-                    dto.InsuranceNgayHetHan = parsedExpiry;
-                }
             }
 
             if (root.TryGetProperty("quickScreening", out var quick) && quick.ValueKind == JsonValueKind.Object)
@@ -3052,12 +3019,12 @@ public partial class TiepDonV2Controller : ControllerBase
     {
         var userId = GetCurrentUserId();
         if (!userId.HasValue)
-            return Unauthorized(new { message = "KhÄ‚Â´ng xÄ‚Â¡c Ă„â€˜Ă¡Â»â€¹nh Ă„â€˜Ă†Â°Ă¡Â»Â£c ngĂ†Â°Ă¡Â»Âi dÄ‚Â¹ng tĂ¡Â»Â« token." });
+            return Unauthorized(new { message = "Không xác định được người dùng từ token." });
 
         var allowed = await HasPermissionAsync(userId.Value, action);
         if (allowed) return null;
 
-        return StatusCode(403, new { message = $"BĂ¡ÂºÂ¡n khÄ‚Â´ng cÄ‚Â³ quyĂ¡Â»Ân '{action}' cho chĂ¡Â»Â©c nĂ„Æ’ng tiĂ¡ÂºÂ¿p Ă„â€˜Ä‚Â³n." });
+        return StatusCode(403, new { message = $"Bạn không có quyền '{action}' cho chức năng tiếp đón." });
     }
 
     private async Task<bool> HasPermissionAsync(long userId, string action)

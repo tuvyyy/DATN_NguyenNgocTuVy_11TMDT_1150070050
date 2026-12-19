@@ -406,51 +406,14 @@ export const exportEncounterV2 = async (query = {}) => {
 // Service registration v2
 // -------------------------------
 
-export const getEncounterSummaryV2 = async (encounterId) => {
-  try {
-    const res = await requestWithFallback("get", `/api/chidinh/v2/encounters/${encounterId}`);
-    return res;
-  } catch (err) {
-    console.error("[TiepDonApi.getEncounterSummaryV2]", err);
-    return null;
-  }
-};
+export const getExamRoomV2 = (encounterId) =>
+  requestWithFallback("get", `/api/tiepdon/v2/encounters/${encounterId}/exam-room`).catch(() => null);
 
-export const getServiceCatalogV2 = async (query = {}) => {
-  try {
-    const res = await requestWithFallback("get", "/api/chidinh/v2/services", { params: query });
-    return res;
-  } catch (err) {
-    console.error("[TiepDonApi.getServiceCatalogV2]", err);
-    return null;
-  }
-};
-
-export const saveServiceOrderDraftV2 = async (payload) => {
-  try {
-    const res = await requestWithFallback("post", "/api/chidinh/v2/service-orders/draft", {
-      data: payload,
-      headers: { "Content-Type": "application/json" },
-    });
-    return res;
-  } catch (err) {
-    console.error("[TiepDonApi.saveServiceOrderDraftV2]", err);
-    return null;
-  }
-};
-
-export const confirmServiceOrderV2 = async (payload) => {
-  try {
-    const res = await requestWithFallback("post", "/api/chidinh/v2/service-orders/confirm", {
-      data: payload,
-      headers: { "Content-Type": "application/json" },
-    });
-    return res;
-  } catch (err) {
-    console.error("[TiepDonApi.confirmServiceOrderV2]", err);
-    return null;
-  }
-};
+export const assignExamRoomV2 = (encounterId, idPhong) =>
+  requestWithFallback("post", `/api/tiepdon/v2/encounters/${encounterId}/exam-room`, {
+    data: { idPhong },
+    headers: { "Content-Type": "application/json" },
+  }).catch(() => null);
 
 export const changeQueueRoomV2 = async (encounterId, visitId, payload) => {
   try {

@@ -95,7 +95,7 @@ export default function ThuocGiaModal({ open, onClose, onSubmit, initial, select
               value={form.doiTuongApDung}
               onChange={(e) => setForm((s) => ({ ...s, doiTuongApDung: e.target.value }))}
               className="w-full border rounded-lg px-3 py-2 mt-1"
-              placeholder="Tất cả/ BHYT/ VIP..."
+              placeholder="Tất cả, Tự phí, VIP..."
             />
           </div>
 

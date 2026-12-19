@@ -73,6 +73,16 @@ export function getLanKhamDetail(id) {
   return http.get(`/api/LanKham/lan-kham/${id}/detail`);
 }
 
+export async function getExamServices(id) {
+  const { data } = await http.get(`/api/LanKham/${id}/dich-vu-kham`);
+  return data;
+}
+
+export async function selectExamServices(id, idDichVus) {
+  const { data } = await http.post(`/api/LanKham/${id}/dich-vu-kham`, { idDichVus });
+  return data;
+}
+
 export async function startLanKham(idLanKham, idBacSi) {
   const res = await http.patch(`/api/LanKham/${idLanKham}/start`, null, {
     params: { idBacSi },

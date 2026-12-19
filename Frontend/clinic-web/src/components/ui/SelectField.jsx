@@ -4,7 +4,7 @@ import { Check, ChevronDown } from "lucide-react";
 import "./SelectField.css";
 
 // A controlled, select-only combobox. The popup lives outside scroll containers.
-export default function SelectField({ label, "aria-label": ariaLabel, value, options = [], onChange, disabled = false, hideLabel = false, className = "" }) {
+export default function SelectField({ label, "aria-label": ariaLabel, prefix, value, options = [], onChange, disabled = false, hideLabel = false, className = "" }) {
   const id = useId();
   const trigger = useRef(null);
   const popup = useRef(null);
@@ -96,7 +96,9 @@ export default function SelectField({ label, "aria-label": ariaLabel, value, opt
       aria-expanded={open} aria-controls={open ? `${id}-options` : undefined}
       aria-activedescendant={open ? `${id}-option-${active}` : undefined} disabled={disabled}
       className={`ui-select-trigger${open ? " is-open" : ""}`} onClick={() => open ? setOpen(false) : show()} onKeyDown={keyDown}>
-      <span>{options[selected]?.label || "Chọn…"}</span><ChevronDown size={15} aria-hidden="true" />
+      {prefix && <span className="ui-select-prefix" aria-hidden="true">{prefix}</span>}
+      <span className="ui-select-value">{options[selected]?.label || "Chọn…"}</span>
+      <ChevronDown size={15} aria-hidden="true" />
     </button>
     {open && position && createPortal(<ul ref={popup} id={`${id}-options`} role="listbox" aria-label={name} className="ui-select-popup" style={position}>
       {options.map((option, index) => <li key={String(option.value)} id={`${id}-option-${index}`} role="option"

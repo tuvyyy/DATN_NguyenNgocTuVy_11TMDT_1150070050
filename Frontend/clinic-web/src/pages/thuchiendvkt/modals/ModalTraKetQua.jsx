@@ -18,6 +18,8 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [info, setInfo] = useState(null);
   const [indicators, setIndicators] = useState([]);
+  const [ct,setCt]=useState(null);
+  const [doctors,setDoctors]=useState([]);
   const [summary, setSummary] = useState("");
   const [fileUrl, setFileUrl] = useState("");
 
@@ -27,6 +29,8 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
     try {
       const result = await fetchFullKetQua(orderId);
       setInfo(result?.thongTin || null);
+      setCt(result.mauKetQua==="CT"?result.ct||{}:null);
+      setDoctors(result.bacSiDoc||[]);
       setSummary(result?.ketQuaTong || "");
       setFileUrl(result?.fileUrl || "");
       setIndicators(
@@ -78,7 +82,7 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
     if (!orderId || saving) return;
     try {
       setSaving(true);
-      await saveKetQuaTong({ idChiDinhDVKT: orderId, ketQuaText: summary, fileUrl });
+      await saveKetQuaTong({ idChiDinhDVKT: orderId, ketQuaText: summary, fileUrl,...ct });
       const refreshed = await fetchFullKetQua(orderId);
       if (!refreshed?.ketQuaId) throw new Error("Không lấy được mã kết quả sau khi lưu.");
 
@@ -125,7 +129,7 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
               Nhập kết quả thực hiện chỉ định
             </h2>
             <p className="mt-1 text-xs font-medium text-sky-100/70">
-              Cập nhật chỉ số, kiểm tra đánh giá và lưu kết quả tổng quan.
+              {ct?"Nhập thông tin chụp và chọn bác sĩ đọc kết quả.":"Cập nhật chỉ số, kiểm tra đánh giá và lưu kết quả tổng quan."}
             </p>
           </div>
           <button
@@ -151,7 +155,19 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
             </section>
 
             <div className="grid min-h-0 flex-1 grid-cols-12">
-              <section className="col-span-12 flex min-h-0 flex-col border-r border-slate-200 lg:col-span-8">
+              {ct?<section className="col-span-12 lg:col-span-8 overflow-auto grid grid-cols-2 gap-3 p-5 text-sm">
+                <label className="font-semibold">Lần chụp<input type="number" min={1} value={ct.lanChup??""}
+                  onChange={e=>setCt({...ct,lanChup:Number(e.target.value)||null})} className="block w-full mt-1 p-2 border rounded-lg"/></label>
+                <label className="font-semibold">Bác sĩ chuyên khoa
+                  <select className="block mt-1 w-full p-2 border rounded-lg" value={ct.bacSiDocId||""} onChange={e=>setCt({...ct,bacSiDocId:Number(e.target.value)||null})}>
+                    <option value="">{doctors.length?"Chọn bác sĩ đọc CT":"Chưa cấu hình bác sĩ đọc CT"}</option>
+                    {doctors.map(d=><option key={d.id} value={d.id}>{d.hoTen}</option>)}
+                  </select>
+                </label>
+                {[["diUngCt","Thông tin dị ứng",500],["ketLuanCt","Kết luận",2000],["danDoCt","Lời dặn",1000]].map(([k,label,max])=>
+                  <label key={k} className="col-span-2 font-semibold">{label}<textarea className="block w-full mt-1 p-2 border rounded-lg font-normal" rows={k==="ketLuanCt"?4:2} maxLength={max} value={ct[k]||""} onChange={e=>setCt({...ct,[k]:e.target.value})}/></label>)}
+                <p className="col-span-2 text-sky-800">Sau khi duyệt kỹ thuật, chờ bác sĩ chuyên khoa xác nhận trước khi gửi.</p>
+              </section>:<section className="col-span-12 flex min-h-0 flex-col border-r border-slate-200 lg:col-span-8">
                 <div className="flex h-12 shrink-0 items-center justify-between bg-slate-50/50 px-4 border-b border-slate-200">
                   <div>
                     <p className="text-[10px] font-bold uppercase text-slate-400 tracking-wider">Dữ liệu chuyên môn</p>
@@ -203,15 +219,15 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
                     </tbody>
                   </table>
                 </div>
-              </section>
+              </section>}
 
-              <section className="col-span-12 flex min-h-0 flex-col bg-slate-50 p-5 border-l border-slate-200 lg:col-span-4 gap-4">
+              <section className="col-span-12 flex min-h-0 flex-col overflow-auto bg-slate-50 p-5 border-l border-slate-200 lg:col-span-4 gap-4">
                 <div>
                   <p className="text-[10px] font-bold uppercase text-[#0077B6] tracking-wider leading-none mb-1">
                     Kết luận chẩn đoán
                   </p>
                   <label className="text-sm font-bold text-slate-800" htmlFor="result-summary">
-                    Kết quả tổng quát
+                    {ct?"Mô tả hình ảnh CT":"Kết quả tổng quát"}
                   </label>
                 </div>
                 <textarea
@@ -219,7 +235,7 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
                   value={summary}
                   onChange={(event) => setSummary(event.target.value)}
                   className="w-full flex-1 resize-none rounded-lg border border-slate-200 bg-white p-3.5 text-sm font-semibold leading-relaxed shadow-sm outline-none transition-all duration-200 focus:border-[#0077B6] focus:ring-4 focus:ring-[#0077B6]/10 hover:border-slate-350 min-h-[220px]"
-                  placeholder="Nhập ghi chú kết luận cận lâm sàng..."
+                  placeholder={ct?"Nhập mô tả hình ảnh...":"Nhập ghi chú kết luận cận lâm sàng..."}
                 />
 
                 <div className="space-y-1">
@@ -246,7 +262,7 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
             disabled={!orderId || saving}
             className="rounded-lg border border-[#0077B6]/25 bg-white px-4 py-2.5 text-sm font-bold text-[#0077B6] shadow-sm hover:bg-[#0077B6]/5 hover:border-[#0077B6]/40 transition-all duration-150 hover:-translate-y-[0.5px] active:translate-y-0 disabled:opacity-40 disabled:cursor-not-allowed disabled:-translate-y-0 disabled:shadow-none"
           >
-            Xuất PDF phiếu thu
+            Xem PDF kết quả
           </button>
           <button
             type="button"

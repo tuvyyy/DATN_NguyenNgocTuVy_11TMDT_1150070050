@@ -14,8 +14,8 @@ export const OperationsApi = {
   deleteNotification: async (id) => axios.delete(`${base()}/notifications/${id}`, config()),
   sentNotifications: async () => (await axios.get(`${base()}/notifications/sent`, config())).data,
   createSupport: async (data) => (await axios.post(`${base()}/support`, data, config())).data,
-  supportRequests: async (status = "") =>
-    (await axios.get(`${base()}/support`, { ...config(), params: status ? { status } : {} })).data,
+  supportRequests: async (status = "", { signal, timeout } = {}) =>
+    (await axios.get(`${base()}/support`, { ...config(), params: status ? { status } : {}, signal, timeout })).data,
   updateSupport: async (id, data) => (await axios.patch(`${base()}/support/${id}`, data, config())).data,
   diagnostics: async (id) => (await axios.get(`${base()}/support/${id}/diagnostics`, config())).data,
   targets: async () => (await axios.get(`${base()}/targets`, config())).data,

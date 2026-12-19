@@ -5,8 +5,10 @@
 @tailwind utilities;
 
 :root {
-  --color-primary: #0ea5e9;
-  --color-primary-dark: #0284c7;
+  --color-primary: #0077b6;
+  --color-primary-dark: #006093;
+  --color-primary-soft: #f0f9ff;
+  --color-primary-tint: #e0f2fe;
   --color-surface: #ffffff;
   --color-surface-soft: #f8fbff;
   --color-border: #dbeafe;

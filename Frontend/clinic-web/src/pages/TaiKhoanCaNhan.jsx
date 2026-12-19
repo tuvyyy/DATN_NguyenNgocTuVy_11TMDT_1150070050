@@ -1,3 +1,4 @@
+import { operationsToken } from "../api/OperationsApi";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
@@ -177,7 +178,7 @@ const requestAuthApi = async (
         url: `${baseUrl}${path}`,
         params,
         data,
-        headers,
+        headers: { ...headers, Authorization: `Bearer ${operationsToken()}` },
         timeout: 8000,
       });
       localStorage.setItem(AUTH_API_BASE_KEY, baseUrl);
@@ -351,7 +352,6 @@ export default function TaiKhoanCaNhan() {
 
       try {
         const res = await requestAuthApi("get", "/api/Auth/me", {
-          params: { id: userId },
           stopOnClientError: false,
         });
 
@@ -621,7 +621,6 @@ export default function TaiKhoanCaNhan() {
       let serverUser = res?.data?.user;
       try {
         const refreshed = await requestAuthApi("get", "/api/Auth/me", {
-          params: { id: profile.id },
           stopOnClientError: false,
         });
         if (refreshed?.data) serverUser = refreshed.data;

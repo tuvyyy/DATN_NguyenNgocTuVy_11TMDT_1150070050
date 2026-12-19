@@ -19,7 +19,7 @@ namespace Clinic.Api.Controllers
     [Authorize]
     [RequireFeature("KHAM_BENH")]
     [Route("api/[controller]")]
-    public class LanKhamController : ControllerBase
+    public partial class LanKhamController : ControllerBase
     {
         private readonly DACNDbContext _db;
         private readonly IHoSoTrangThaiService _hoSoTrangThai;
@@ -70,10 +70,7 @@ namespace Clinic.Api.Controllers
             var hs = lk.IdHoSoNavigation;
             var bn = lk.IdBenhNhanNavigation;
 
-            var sh = await _db.SinhHieus
-                .Where(x => x.IdLanKham == id || x.Id == lk.IdSinhHieu)
-                .OrderByDescending(x => x.ThoiGianDo)
-                .FirstOrDefaultAsync();
+            var sh = await LatestVitalSigns(lk).FirstOrDefaultAsync();
 
             var pendingDvktCount = await _db.ChiDinhDvkts
                 .CountAsync(x => x.IdLanKham == id && x.TrangThai != DvktTrangThai.Canceled);
@@ -206,11 +203,13 @@ namespace Clinic.Api.Controllers
                 {
                     nhietDo = sh.NhietDo,
                     mach = sh.NhipTim,
-                    huyetAp = $"{sh.HuyetApTamThu}/{sh.HuyetApTamTruong}",
+                    huyetAp = sh.HuyetApTamThu.HasValue && sh.HuyetApTamTruong.HasValue
+                        ? $"{sh.HuyetApTamThu}/{sh.HuyetApTamTruong}" : null,
                     nhipTho = sh.NhipTho,
                     spo2 = sh.SpO2,
                     canNang = sh.CanNang,
-                    chieuCao = sh.ChieuCao
+                    chieuCao = sh.ChieuCao,
+                    coSoDoHopLe = HasUsableVitalSigns(sh)
                 },
                 chanDoanSoBo = lk.ChanDoanSoBo,
                 chanDoanCuoi = lk.ChanDoanCuoi,
@@ -355,16 +354,21 @@ namespace Clinic.Api.Controllers
         [Authorize]
         public async Task<IActionResult> StartKham(long id, [FromQuery] long? idBacSi)
         {
+            var featurePermissionError = await EnsureKhamBenhPermissionAsync("sua");
+            if (featurePermissionError != null)
+                return featurePermissionError;
+
+            await using var transaction = await _db.Database.BeginTransactionAsync();
             var kham = await _db.LanKhams
+                .FromSqlInterpolated($"SELECT * FROM dbo.lan_kham WITH (UPDLOCK, ROWLOCK) WHERE id = {id}")
                 .Include(x => x.IdHoSoNavigation)
-                .FirstOrDefaultAsync(x => x.Id == id);
+                .SingleOrDefaultAsync();
 
             if (kham == null)
                 return NotFound(new { success = false, message = "Khong tim thay luot kham." });
 
-            var featurePermissionError = await EnsureKhamBenhPermissionAsync("sua");
-            if (featurePermissionError != null)
-                return featurePermissionError;
+            if (kham.IdHoSo.HasValue && (!kham.IdBenhNhan.HasValue || kham.IdBenhNhan != kham.IdHoSoNavigation?.IdBenhNhan))
+                return Conflict(new { state = "PATIENT_LINK_MISMATCH", message = "Lượt khám và hồ sơ phải cùng người bệnh." });
 
             var status = Normalize(kham.TrangThai);
             if (IsLockedLanKhamForDoctor(kham.TrangThai) && status != TrangThai.DaThanhToan)
@@ -415,6 +419,7 @@ namespace Clinic.Api.Controllers
                 "LAN_KHAM",
                 kham.Id,
                 duLieuSau: new { kham.TrangThai, kham.IdBacSi, kham.ThoiGianBatDau });
+            await transaction.CommitAsync();
 
             return Ok(new { success = true, message = "Da bat dau kham.", data = new { idLanKham = kham.Id, trangThai = kham.TrangThai } });
         }
@@ -502,7 +507,10 @@ namespace Clinic.Api.Controllers
         [Authorize]
         public async Task<IActionResult> UpdateKetQua(long id, [FromBody] LanKhamUpdateDto dto)
         {
+            // Order creation holds the same visit lock until its invoice is complete.
+            await using var transaction = await _db.Database.BeginTransactionAsync();
             var kham = await _db.LanKhams
+                .FromSqlInterpolated($"SELECT * FROM dbo.lan_kham WITH (UPDLOCK, ROWLOCK) WHERE id = {id}")
                 .Include(x => x.IdHoSoNavigation)
                 .FirstOrDefaultAsync(x => x.Id == id);
 
@@ -512,6 +520,9 @@ namespace Clinic.Api.Controllers
             var featurePermissionError = await EnsureKhamBenhPermissionAsync("sua");
             if (featurePermissionError != null)
                 return featurePermissionError;
+
+            if (kham.IdHoSo.HasValue && (!kham.IdBenhNhan.HasValue || kham.IdBenhNhan != kham.IdHoSoNavigation?.IdBenhNhan))
+                return Conflict(new { state = "PATIENT_LINK_MISMATCH", message = "Lượt khám và hồ sơ phải cùng người bệnh." });
 
             if (IsLockedLanKhamForDoctor(kham.TrangThai))
                 return BadRequest(new { success = false, message = "Ho so da khoa, khong the chinh sua ket qua kham." });
@@ -550,7 +561,14 @@ namespace Clinic.Api.Controllers
             var isNoExamTreatment = IsTreatment(treatmentKey, "KHONG KHAM");
             var signedFollowUp = isFollowUpTreatment &&
                 (dto.GiayHenKhamLai?.DaKy == true || conclusionPaper.DaKy);
-            var followUpDate = conclusionPaper.NgayHen ?? dto.GiayHenKhamLai?.NgayHen ?? DateTime.Now.AddDays(7);
+            var appointment=conclusionPaper.NgayHen ?? dto.GiayHenKhamLai?.NgayHen;
+            if(signedFollowUp && !appointment.HasValue)return BadRequest(new {message="Cần nhập ngày hẹn."});
+            var followUpDate = appointment.GetValueOrDefault();
+            if(signedFollowUp){
+                if(kham.IdBacSi.HasValue && kham.IdBacSi!=GetCurrentUserId())return Forbid();
+                conclusionPaper.BacSiKy=await _db.NguoiDungs.Where(x=>x.Id==GetCurrentUserId()).Select(x=>x.HoTen).FirstOrDefaultAsync();
+                conclusionPaper.SignedAt=DateTime.Now;
+            }
             if (signedFollowUp && followUpDate.Date < DateTime.Today)
             {
                 return BadRequest(new
@@ -613,15 +631,14 @@ namespace Clinic.Api.Controllers
 
             if (!isNoExamTreatment)
             {
-                var completedClsStatuses = new[]
-                {
-                    "done", "paid", "completed", "sent", "da_hoan_thanh", "da_thanh_toan",
-                    "canceled", "cancelled", "da_huy", "huy"
-                };
+                var canceled = new[] { "canceled", "cancelled", "da_huy", "huy" };
                 var blockingCls = await _db.ChiDinhDvkts
-                    .Include(x => x.IdDvktNavigation)
                     .Where(x => x.IdLanKham == id)
-                    .Where(x => x.TrangThai == null || !completedClsStatuses.Contains(x.TrangThai.ToLower()))
+                    .Where(x => x.TrangThai == null || (!canceled.Contains(x.TrangThai.Trim().ToLower()) &&
+                        (x.TrangThai != DvktTrangThai.Sent ||
+                         !x.DvktKetQuas.Any(q => q.TrangThai == "sent" &&
+                            (!(x.IdDvktNavigation.MaDvkt ?? "").Trim().ToUpper().StartsWith("CDHA-CT-") ||
+                             (q.MauKetQua == "CT" && q.XacNhanLuc != null && q.BacSiDocId != null))))))
                     .Select(x => new
                     {
                         x.Id,
@@ -635,14 +652,14 @@ namespace Clinic.Api.Controllers
                     return BadRequest(new
                     {
                         success = false,
-                        message = "Con CLS dang cho/dang thuc hien, chua the ket luan.",
+                        ma = "CS04_THIEU_KET_QUA",
+                        message = "Còn chỉ định chưa gửi kết quả hoặc CT chưa được bác sĩ xác nhận.",
                         data = blockingCls
                     });
                 }
             }
 
-            var hasVital = kham.IdSinhHieu.HasValue ||
-                           await _db.SinhHieus.AnyAsync(x => x.IdLanKham == id);
+            var hasVital = !isNoExamTreatment && HasUsableVitalSigns(await LatestVitalSigns(kham).FirstOrDefaultAsync());
             if (!isNoExamTreatment && !hasVital && !dto.ConfirmNoVital)
             {
                 return BadRequest(new
@@ -689,7 +706,7 @@ namespace Clinic.Api.Controllers
             if (isNoExamTreatment)
                 await CancelPendingClinicalOrders(id);
 
-            await UpsertConclusionPaper(id, kham, conclusionPaperType, conclusionPaper, followUpDate, signedFollowUp);
+            await UpsertConclusionPaper(id, kham, conclusionPaperType, conclusionPaper, appointment, signedFollowUp);
 
             if (signedFollowUp)
             {
@@ -715,7 +732,7 @@ namespace Clinic.Api.Controllers
                         PhongHen = conclusionPaper.PhongHen,
                         GhiChu = conclusionPaper.GhiChu,
                         DaKy = true,
-                        BacSiKy = string.IsNullOrWhiteSpace(conclusionPaper.BacSiKy) ? "Bac si dieu tri" : conclusionPaper.BacSiKy.Trim(),
+                        BacSiKy = conclusionPaper.BacSiKy,
                         SignedAt = NormalizeClientDateTime(conclusionPaper.SignedAt ?? now),
                         CreatedAt = now
                     });
@@ -733,7 +750,7 @@ namespace Clinic.Api.Controllers
                     existingFollowUp.PhongHen = conclusionPaper.PhongHen;
                     existingFollowUp.GhiChu = conclusionPaper.GhiChu;
                     existingFollowUp.DaKy = true;
-                    existingFollowUp.BacSiKy = string.IsNullOrWhiteSpace(conclusionPaper.BacSiKy) ? "Bac si dieu tri" : conclusionPaper.BacSiKy.Trim();
+                    existingFollowUp.BacSiKy = conclusionPaper.BacSiKy;
                     existingFollowUp.SignedAt = NormalizeClientDateTime(conclusionPaper.SignedAt ?? now);
                     existingFollowUp.UpdatedAt = now;
                 }
@@ -804,6 +821,12 @@ namespace Clinic.Api.Controllers
                 duLieuTruoc: beforeAudit,
                 duLieuSau: afterAudit);
 
+            await transaction.CommitAsync();
+            // Chỉ xử lý số liệu tổng hợp khi máy chủ cho phép đồng bộ tự động.
+            var scopeFactory = HttpContext?.RequestServices?.GetService<IServiceScopeFactory>();
+            if (scopeFactory != null)
+                DoctorSheetSyncService.TriggerAutoSyncInBackground(scopeFactory, "VISIT_COMPLETED");
+
             return Ok(new
             {
                 success = true,
@@ -811,323 +834,6 @@ namespace Clinic.Api.Controllers
                 encounterClosed = remainingRooms == 0,
                 remainingRooms
             });
-        }
-
-        [HttpPost("{id}/giay-hen-kham-lai/pdf")]
-        [Authorize]
-        public async Task<IActionResult> ExportGiayHenKhamLaiPdf(long id, [FromBody] GiayHenKhamLaiDto dto)
-        {
-            var kham = await _db.LanKhams
-                .Include(x => x.IdBenhNhanNavigation)
-                .Include(x => x.IdPhongNavigation)
-                .Include(x => x.IdBacSiNavigation)
-                .Include(x => x.IdHoSoNavigation)
-                .FirstOrDefaultAsync(x => x.Id == id);
-
-            if (kham == null)
-                return NotFound(new { success = false, message = "Khong tim thay luot kham." });
-
-            var featurePermissionError = await EnsureKhamBenhPermissionAsync("xuat");
-            if (featurePermissionError != null)
-                return featurePermissionError;
-
-            if (!dto.DaKy)
-                return BadRequest(new { success = false, message = "Bac si can ky ten truoc khi luu giay hen kham lai." });
-
-            var bn = kham.IdBenhNhanNavigation;
-            var phong = kham.IdPhongNavigation;
-            var bacSi = kham.IdBacSiNavigation;
-            var ngayHen = dto.NgayHen ?? DateTime.Now.AddDays(7);
-            var ngayLap = DateTime.Now;
-            DateTime? signedAt = dto.DaKy ? NormalizeClientDateTime(dto.SignedAt ?? ngayLap) : null;
-
-            if (ngayHen.Date < DateTime.Today)
-                return BadRequest(new { success = false, message = "Ngay hen kham lai khong duoc nam trong qua khu." });
-
-            if (string.IsNullOrWhiteSpace(dto.LyDoHen) ||
-                string.IsNullOrWhiteSpace(dto.BenhKemTheo) ||
-                string.IsNullOrWhiteSpace(dto.PhongHen))
-            {
-                return BadRequest(new { success = false, message = "Giay hen kham lai thieu ly do hen, chan doan hoac phong hen." });
-            }
-
-            static string Safe(string? value, string fallback = "---")
-                => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
-
-            var diaChi = string.Join(", ", new[]
-                {
-                    bn?.DiaChiDuong,
-                    bn?.DiaChiXa,
-                    bn?.DiaChiHuyen,
-                    bn?.DiaChiTinh
-                }
-                .Where(x => !string.IsNullOrWhiteSpace(x)));
-
-            var hoSo = kham.IdHoSoNavigation;
-            var ngayKham = kham.ThoiGianBatDau ?? kham.CreatedAt ?? ngayLap;
-            var signedDoctor = Safe(dto.BacSiKy, bacSi?.HoTen ?? "Bac si kham benh");
-            var departmentName = Safe(phong?.KhoaPhong, "Khoa Kham benh");
-            var roomName = Safe(dto.PhongHen, Safe(phong?.TenPhong));
-            var recordCode = Safe(hoSo?.MaHs, id.ToString());
-
-            static string DateText(DateTime? value)
-                => value.HasValue ? value.Value.ToString("dd/MM/yyyy") : "---";
-
-            static string DateOnlyText(DateOnly? value)
-                => value.HasValue ? value.Value.ToString("dd/MM/yyyy") : "---";
-
-            static string GenderText(string? value)
-                => string.IsNullOrWhiteSpace(value) ? "---" : value.Trim();
-
-            static void Barcode(IContainer container, string code)
-            {
-                var clean = string.IsNullOrWhiteSpace(code) ? "0000000000" : code.Trim().ToUpperInvariant();
-                var checksum = clean.Aggregate(0, (sum, ch) => sum + ch);
-
-                container.Column(col =>
-                {
-                    col.Item().Height(30).AlignCenter().Row(row =>
-                    {
-                        for (var i = 0; i < 34; i++)
-                        {
-                            var width = 1 + ((checksum + i * 7) % 3);
-                            row.ConstantItem(width).Height(30).Background(Colors.Black);
-                            row.ConstantItem(1.5f);
-                        }
-                    });
-                    col.Item().AlignCenter().Text(clean).FontSize(7).FontColor(Colors.Grey.Darken2);
-                });
-            }
-
-            QuestPDF.Settings.License = LicenseType.Community;
-            var pdf = Document.Create(container =>
-            {
-                container.Page(page =>
-                {
-                    page.Size(PageSizes.A4);
-                    page.Margin(36);
-                    page.DefaultTextStyle(TextStyle.Default.FontFamily("Times New Roman").FontSize(11).LineHeight(1.25f));
-
-                    page.Header().Row(header =>
-                    {
-                        header.RelativeItem(1).Column(left =>
-                        {
-                            left.Item().Text("BỆNH VIỆN CHỢ RẪY").Bold().FontSize(11);
-                            left.Item().Text(departmentName).FontSize(10);
-                        });
-                        header.RelativeItem(1.5f).AlignCenter().Column(center =>
-                        {
-                            center.Item().Text("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM").Bold().FontSize(11);
-                            center.Item().Text("Độc lập - Tự do - Hạnh phúc").Bold().Underline().FontSize(10);
-                        });
-                    });
-
-                    page.Content().PaddingTop(20).Column(stack =>
-                    {
-                        stack.Item().Row(title =>
-                        {
-                            title.RelativeItem().AlignCenter().Text("GIẤY HẸN KHÁM LẠI").Bold().FontSize(18);
-                            title.ConstantItem(150).Element(box => Barcode(box, recordCode));
-                        });
-
-                        stack.Item().PaddingTop(14).Column(section =>
-                        {
-                            section.Spacing(5);
-                            section.Item().Text("1. Hành chính").Bold();
-                            section.Item().Row(row =>
-                            {
-                                row.RelativeItem().Text(t =>
-                                {
-                                    t.Span("- Họ tên: ");
-                                    t.Span(Safe(bn?.HoTen)).Bold();
-                                });
-                                row.ConstantItem(110).Text(t =>
-                                {
-                                    t.Span("Năm sinh: ");
-                                    t.Span(bn?.NgaySinh.HasValue == true ? bn.NgaySinh.Value.Year.ToString() : "---");
-                                });
-                                row.ConstantItem(90).Text(t =>
-                                {
-                                    t.Span("Giới tính: ");
-                                    t.Span(GenderText(bn?.GioiTinh));
-                                });
-                                row.ConstantItem(118).Text(t =>
-                                {
-                                    t.Span("Số hồ sơ: ");
-                                    t.Span(recordCode);
-                                });
-                            });
-                            section.Item().Text(t =>
-                            {
-                                t.Span("- Địa chỉ: ");
-                                t.Span(Safe(diaChi));
-                            });
-                            section.Item().Text(t =>
-                            {
-                                t.Span("- Số thẻ BHYT: ");
-                                t.Span("---");
-                                t.Span("        Từ ngày: ---        Đến ngày: ---");
-                            });
-                        });
-
-                        stack.Item().PaddingTop(10).Column(section =>
-                        {
-                            section.Spacing(5);
-                            section.Item().Text("2. Thông tin chuyển tuyến").Bold();
-                            section.Item().Text(t =>
-                            {
-                                t.Span("- Bệnh viện chuyển đến: ");
-                                t.Span(Safe(dto.HinhThucDieuTri, "Khám lại theo hẹn"));
-                            });
-                            section.Item().Text("- Số giấy chuyển tuyến: ---");
-                        });
-
-                        stack.Item().PaddingTop(10).Column(section =>
-                        {
-                            section.Spacing(6);
-                            section.Item().Text("3. Thông tin khám bệnh lần này").Bold();
-                            section.Item().Row(row =>
-                            {
-                                row.RelativeItem().Text(t =>
-                                {
-                                    t.Span("- Điều trị ngoại trú từ ngày: ");
-                                    t.Span(DateText(ngayKham));
-                                });
-                                row.RelativeItem().Text(t =>
-                                {
-                                    t.Span("đến ngày: ");
-                                    t.Span(DateText(ngayLap));
-                                });
-                            });
-                            section.Item().Text(t =>
-                            {
-                                t.Span("- Chẩn đoán: ");
-                                t.Span(Safe(dto.BenhKemTheo, Safe(kham.ChanDoanCuoi)));
-                            });
-                            section.Item().Text(t =>
-                            {
-                                t.Span("- Ngày hẹn khám lại: ");
-                                t.Span($"{ngayHen:dd/MM/yyyy}").Bold();
-                            });
-                            section.Item().PaddingTop(4).Text(t =>
-                            {
-                                t.Span("Tái khám phòng ");
-                                t.Span(roomName).Bold();
-                                t.Span($" bệnh viện Chợ Rẫy ngày {ngayHen:dd/MM/yyyy}");
-                            });
-                            section.Item().Text(t =>
-                            {
-                                t.Span("Hoặc khám lại bất kỳ thời gian nào trước ngày hẹn khám nếu có dấu hiệu bất thường");
-                                t.Span(" (triệu chứng bất thường tái phát, diễn tiến nặng hoặc theo lời dặn của bác sĩ).").Italic();
-                            });
-                            section.Item().PaddingTop(4).Text(t =>
-                            {
-                                t.Span("- Quá trình bệnh lý / lý do hẹn: ");
-                                t.Span(Safe(dto.LyDoHen));
-                            });
-                            section.Item().Text(t =>
-                            {
-                                t.Span("- Lời dặn: ");
-                                t.Span(Safe(dto.LoiDan));
-                            });
-                            section.Item().Text(t =>
-                            {
-                                t.Span("- Ghi chú: ");
-                                t.Span(Safe(dto.GhiChu));
-                            });
-                        });
-
-                        stack.Item().PaddingTop(10).Text("- Giấy hẹn khám lại chỉ có giá trị sử dụng 01 (một) lần trong thời hạn 10 ngày làm việc, kể từ ngày được hẹn khám lại.").Italic();
-
-                        stack.Item().PaddingTop(38).Row(row =>
-                        {
-                            row.RelativeItem();
-                            row.ConstantItem(250).AlignCenter().Column(sign =>
-                            {
-                                sign.Item().Text("BÁC SĨ KHÁM BỆNH").Bold();
-                                sign.Item().Text($"Ngày {ngayLap:dd} tháng {ngayLap:MM} năm {ngayLap:yyyy}").FontSize(10);
-                                sign.Item().Height(72);
-                                sign.Item().Text(signedDoctor).Bold().FontSize(12);
-                                if (signedAt.HasValue)
-                                    sign.Item().Text($"Ký lúc: {signedAt.Value:HH:mm:ss d/M/yyyy}").FontSize(8).FontColor(Colors.Grey.Darken1);
-                            });
-                        });
-                    });
-
-                    page.Footer().AlignCenter().Text(t =>
-                    {
-                        t.Span("Mã BN: ").FontSize(8).FontColor(Colors.Grey.Darken1);
-                        t.Span(Safe(bn?.MaBn)).FontSize(8).FontColor(Colors.Grey.Darken1);
-                        t.Span(" - Ngày sinh: ").FontSize(8).FontColor(Colors.Grey.Darken1);
-                        t.Span(DateOnlyText(bn?.NgaySinh)).FontSize(8).FontColor(Colors.Grey.Darken1);
-                    });
-                });
-            }).GeneratePdf();
-
-            var existing = await _db.GiayHenKhamLais
-                .Where(x => x.IdLanKham == id)
-                .OrderByDescending(x => x.CreatedAt)
-                .FirstOrDefaultAsync();
-
-            if (existing == null)
-            {
-                _db.GiayHenKhamLais.Add(new GiayHenKhamLai
-                {
-                    IdLanKham = id,
-                    IdBenhNhan = kham.IdBenhNhan,
-                    IdBacSi = kham.IdBacSi,
-                    HinhThucDieuTri = dto.HinhThucDieuTri,
-                    KetQua = dto.KetQua,
-                    LyDoHen = dto.LyDoHen,
-                    BenhKemTheo = dto.BenhKemTheo,
-                    LoiDan = dto.LoiDan,
-                    NgayHen = ngayHen,
-                    PhongHen = dto.PhongHen,
-                    GhiChu = dto.GhiChu,
-                    DaKy = dto.DaKy,
-                    BacSiKy = dto.DaKy ? Safe(dto.BacSiKy, bacSi?.HoTen ?? "Bac si dieu tri") : null,
-                    SignedAt = signedAt,
-                    CreatedAt = ngayLap
-                });
-            }
-            else
-            {
-                existing.IdBenhNhan = kham.IdBenhNhan;
-                existing.IdBacSi = kham.IdBacSi;
-                existing.HinhThucDieuTri = dto.HinhThucDieuTri;
-                existing.KetQua = dto.KetQua;
-                existing.LyDoHen = dto.LyDoHen;
-                existing.BenhKemTheo = dto.BenhKemTheo;
-                existing.LoiDan = dto.LoiDan;
-                existing.NgayHen = ngayHen;
-                existing.PhongHen = dto.PhongHen;
-                existing.GhiChu = dto.GhiChu;
-                existing.DaKy = dto.DaKy;
-                existing.BacSiKy = dto.DaKy ? Safe(dto.BacSiKy, bacSi?.HoTen ?? "Bac si dieu tri") : null;
-                existing.SignedAt = signedAt;
-                existing.UpdatedAt = ngayLap;
-            }
-
-            await _db.SaveChangesAsync();
-            if (dto.DaKy)
-            {
-                await _audit.WriteAsync(
-                    id,
-                    "SIGN_PAPER",
-                    "GIAY_HEN_KHAM_LAI",
-                    existing?.Id,
-                    duLieuSau: new { dto.DaKy, dto.BacSiKy, signedAt, ngayHen });
-            }
-
-            await _audit.WriteAsync(
-                id,
-                "PRINT_DOCUMENT",
-                "GIAY_HEN_KHAM_LAI",
-                existing?.Id,
-                duLieuSau: new { fileName = $"GIAY_HEN_KHAM_LAI_{Safe(bn?.MaBn, id.ToString())}_{ngayHen:yyyyMMdd}.pdf" });
-
-            var fileName = $"GIAY_HEN_KHAM_LAI_{Safe(bn?.MaBn, id.ToString())}_{ngayHen:yyyyMMdd}.pdf";
-            return File(pdf, "application/pdf", fileName);
         }
 
         [HttpPost("{id}/giay-ket-luan/pdf")]
@@ -1149,7 +855,9 @@ namespace Clinic.Api.Controllers
             if (featurePermissionError != null)
                 return featurePermissionError;
 
+            if(!await FormRules.CanPrint(_db,User,kham))return Forbid();
             var paperType = ToConclusionPaperType(dto.LoaiGiay ?? dto.HinhThucDieuTri ?? kham.HuongXuTri);
+            if(paperType=="HEN_KHAM")return await FollowUpPdf(id,dto);
             dto.LoaiGiay = paperType;
             dto.HinhThucDieuTri = FirstText(dto.HinhThucDieuTri, kham.HuongXuTri, CanonicalTreatmentName(paperType));
             dto.KetQua = FirstText(dto.KetQua, kham.KetQuaKham);
@@ -1191,6 +899,7 @@ namespace Clinic.Api.Controllers
                 {
                     page.Size(PageSizes.A4);
                     page.Margin(32);
+                    page.Header().AlignCenter().Text("DỮ LIỆU MÔ PHỎNG – KHÔNG DÙNG ĐỂ KHÁM CHỮA BỆNH").Bold().FontColor(Colors.Red.Darken3).FontSize(10);
                     page.DefaultTextStyle(TextStyle.Default.FontFamily("Times New Roman").FontSize(12));
 
                     page.Content().Column(stack =>
@@ -1352,286 +1061,6 @@ namespace Clinic.Api.Controllers
             return File(pdf, "application/pdf");
         }
 
-        [HttpGet("{id}/tom-tat-kham/pdf")]
-        [Authorize]
-        public async Task<IActionResult> ExportTomTatKhamPdf(long id)
-        {
-            var kham = await _db.LanKhams
-                .AsNoTracking()
-                .Include(x => x.IdBenhNhanNavigation)
-                .Include(x => x.IdPhongNavigation)
-                .Include(x => x.IdBacSiNavigation)
-                .Include(x => x.IdHoSoNavigation)
-                .Include(x => x.IdBenhNavigation)
-                .Include(x => x.SinhHieus)
-                .FirstOrDefaultAsync(x => x.Id == id);
-
-            if (kham == null)
-                return NotFound(new { success = false, message = "Khong tim thay luot kham." });
-
-            var featurePermissionError = await EnsureKhamBenhPermissionAsync("xuat");
-            if (featurePermissionError != null)
-                return featurePermissionError;
-
-            var clsOrders = await _db.ChiDinhDvkts
-                .AsNoTracking()
-                .Include(x => x.IdDvktNavigation)
-                    .ThenInclude(x => x.IdNhomNavigation)
-                .Include(x => x.DvktKetQuas)
-                .Where(x => x.IdLanKham == id && x.TrangThai != DvktTrangThai.Canceled && x.TrangThai != "canceled")
-                .OrderBy(x => x.CreatedAt)
-                .ToListAsync();
-
-            var prescriptionItems = await _db.ChiTietDonThuocs
-                .AsNoTracking()
-                .Include(x => x.IdThuocNavigation)
-                .Include(x => x.IdDonThuocNavigation)
-                .Where(x => x.IdDonThuocNavigation != null && x.IdDonThuocNavigation.IdLanKham == id)
-                .OrderBy(x => x.Id)
-                .ToListAsync();
-
-            var conclusionPaper = await _db.GiayKetLuanKhams
-                .AsNoTracking()
-                .Where(x => x.IdLanKham == id)
-                .OrderByDescending(x => x.UpdatedAt ?? x.CreatedAt)
-                .FirstOrDefaultAsync();
-
-            var bn = kham.IdBenhNhanNavigation;
-            var phong = kham.IdPhongNavigation;
-            var bacSi = kham.IdBacSiNavigation;
-            var hoSo = kham.IdHoSoNavigation;
-            var sinhHieu = kham.SinhHieus
-                .OrderByDescending(x => x.ThoiGianDo)
-                .FirstOrDefault();
-            var printedAt = DateTime.Now;
-
-            static string Safe(string? value, string fallback = "---")
-                => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
-
-            static string DateOnlyText(DateOnly? value)
-                => value.HasValue ? value.Value.ToString("dd/MM/yyyy") : "---";
-
-            static string DateTimeText(DateTime? value)
-                => value.HasValue ? value.Value.ToString("HH:mm dd/MM/yyyy") : "---";
-
-            static string StatusText(string? value)
-            {
-                var status = (value ?? string.Empty).Trim().ToUpperInvariant();
-                return status switch
-                {
-                    "PENDING" or "CHO_THUC_HIEN" => "Chờ thực hiện",
-                    "RECEIVED" or "DA_TIEP_NHAN" => "Đã tiếp nhận",
-                    "PROCESSING" or "DANG_THUC_HIEN" => "Đang thực hiện",
-                    "DONE" or "DA_HOAN_THANH" or "PAID" or "DA_THANH_TOAN" => "Đã có kết quả",
-                    "SENT" or "DA_GUI" => "Đã gửi",
-                    "CANCELED" or "CANCELLED" or "DA_HUY" => "Đã hủy",
-                    _ => Safe(value)
-                };
-            }
-
-            var diaChi = string.Join(", ", new[] { bn?.DiaChiDuong, bn?.DiaChiXa, bn?.DiaChiHuyen, bn?.DiaChiTinh }
-                .Where(x => !string.IsNullOrWhiteSpace(x)));
-            var recordCode = Safe(hoSo?.MaHs, id.ToString());
-            var patientCode = Safe(bn?.MaBn, id.ToString());
-            var diagnosis = Safe(kham.ChanDoanCuoi, Safe(kham.ChanDoanSoBo, Safe(kham.IdBenhNavigation?.Ten)));
-            var conclusion = conclusionPaper?.HinhThucDieuTri ?? kham.HuongXuTri;
-            var result = conclusionPaper?.KetQua ?? kham.KetQuaKham;
-
-            QuestPDF.Settings.License = LicenseType.Community;
-            var pdf = Document.Create(container =>
-            {
-                container.Page(page =>
-                {
-                    page.Size(PageSizes.A4);
-                    page.Margin(32);
-                    page.DefaultTextStyle(TextStyle.Default.FontFamily("Times New Roman").FontSize(12).LineHeight(1.15f));
-
-                    page.Header().Column(header =>
-                    {
-                        header.Item().Row(row =>
-                        {
-                            row.RelativeItem().Column(left =>
-                            {
-                                left.Item().Text("BỘ Y TẾ").FontSize(10);
-                                left.Item().Text("PHÒNG KHÁM ĐA KHOA").Bold().FontSize(12);
-                                left.Item().Text(Safe(phong?.KhoaPhong, "Khoa Khám bệnh")).FontSize(10);
-                            });
-                            row.RelativeItem().AlignCenter().Column(center =>
-                            {
-                                center.Item().Text("PHIẾU TÓM TẮT KHÁM BỆNH").Bold().FontSize(18);
-                                center.Item().Text($"Ngày in: {printedAt:HH:mm dd/MM/yyyy}").FontSize(10);
-                            });
-                            row.RelativeItem().AlignRight().Column(right =>
-                            {
-                                right.Item().Text($"Mã HS: {recordCode}").FontSize(10);
-                                right.Item().Text($"Mã NB: {patientCode}").FontSize(10);
-                                right.Item().Text($"Lượt khám: {id}").FontSize(10);
-                            });
-                        });
-                        header.Item().PaddingTop(6).LineHorizontal(1);
-                    });
-
-                    page.Content().PaddingTop(10).Column(stack =>
-                    {
-                        stack.Spacing(10);
-
-                        stack.Item().Border(1).BorderColor(Colors.Grey.Lighten2).Padding(8).Column(info =>
-                        {
-                            info.Spacing(4);
-                            info.Item().Text("I. HÀNH CHÍNH").Bold().FontSize(13).FontColor(Colors.Blue.Darken3);
-                            info.Item().Row(row =>
-                            {
-                                row.RelativeItem().Text(t => { t.Span("Họ tên: ").Bold(); t.Span(Safe(bn?.HoTen).ToUpperInvariant()).Bold(); });
-                                row.ConstantItem(130).Text(t => { t.Span("Giới tính: ").Bold(); t.Span(Safe(bn?.GioiTinh)); });
-                                row.ConstantItem(160).Text(t => { t.Span("Ngày sinh: ").Bold(); t.Span(DateOnlyText(bn?.NgaySinh)); });
-                            });
-                            info.Item().Text(t => { t.Span("Địa chỉ: ").Bold(); t.Span(Safe(diaChi)); });
-                            info.Item().Row(row =>
-                            {
-                                row.RelativeItem().Text(t => { t.Span("Phòng khám: ").Bold(); t.Span(Safe(phong?.TenPhong)); });
-                                row.RelativeItem().Text(t => { t.Span("Bác sĩ: ").Bold(); t.Span(Safe(bacSi?.HoTen)); });
-                            });
-                            info.Item().Row(row =>
-                            {
-                                row.RelativeItem().Text(t => { t.Span("Bắt đầu: ").Bold(); t.Span(DateTimeText(kham.ThoiGianBatDau)); });
-                                row.RelativeItem().Text(t => { t.Span("Kết thúc: ").Bold(); t.Span(DateTimeText(kham.ThoiGianKetThuc)); });
-                            });
-                        });
-
-                        stack.Item().Border(1).BorderColor(Colors.Grey.Lighten2).Padding(8).Column(exam =>
-                        {
-                            exam.Spacing(4);
-                            exam.Item().Text("II. THÔNG TIN KHÁM").Bold().FontSize(13).FontColor(Colors.Blue.Darken3);
-                            exam.Item().Text(t => { t.Span("Lý do khám: ").Bold(); t.Span(Safe(kham.LyDo)); });
-                            exam.Item().Text(t => { t.Span("Chẩn đoán sơ bộ: ").Bold(); t.Span(Safe(kham.ChanDoanSoBo)); });
-                            exam.Item().Text(t => { t.Span("Chẩn đoán cuối: ").Bold(); t.Span(diagnosis); });
-                            exam.Item().Text(t => { t.Span("Bệnh kèm theo: ").Bold(); t.Span(Safe(kham.BenhKemTheo)); });
-                            exam.Item().Text(t => { t.Span("Kết quả khám: ").Bold(); t.Span(Safe(result)); });
-                            exam.Item().Text(t => { t.Span("Hướng xử trí: ").Bold(); t.Span(Safe(conclusion)); });
-                            exam.Item().Text(t => { t.Span("Ghi chú/lời dặn: ").Bold(); t.Span(Safe(conclusionPaper?.LoiDan, Safe(kham.GhiChu))); });
-                        });
-
-                        stack.Item().Border(1).BorderColor(Colors.Grey.Lighten2).Padding(8).Column(vital =>
-                        {
-                            vital.Spacing(4);
-                            vital.Item().Text("III. SINH HIỆU").Bold().FontSize(13).FontColor(Colors.Blue.Darken3);
-                            vital.Item().Row(row =>
-                            {
-                                row.RelativeItem().Text($"Mạch: {Safe(sinhHieu?.NhipTim?.ToString())}");
-                                row.RelativeItem().Text($"Huyết áp: {Safe(sinhHieu?.HuyetApTamThu?.ToString())}/{Safe(sinhHieu?.HuyetApTamTruong?.ToString())}");
-                                row.RelativeItem().Text($"Nhiệt độ: {Safe(sinhHieu?.NhietDo?.ToString())}");
-                                row.RelativeItem().Text($"SpO2: {Safe(sinhHieu?.SpO2?.ToString())}");
-                            });
-                        });
-
-                        stack.Item().Text("IV. CLS/DVKT").Bold().FontSize(13).FontColor(Colors.Blue.Darken3);
-                        stack.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(columns =>
-                            {
-                                columns.ConstantColumn(34);
-                                columns.RelativeColumn();
-                                columns.ConstantColumn(110);
-                                columns.RelativeColumn();
-                            });
-                            table.Header(header =>
-                            {
-                                header.Cell().Border(1).Background(Colors.Blue.Lighten5).Padding(4).Text("STT").Bold();
-                                header.Cell().Border(1).Background(Colors.Blue.Lighten5).Padding(4).Text("Dịch vụ").Bold();
-                                header.Cell().Border(1).Background(Colors.Blue.Lighten5).Padding(4).Text("Trạng thái").Bold();
-                                header.Cell().Border(1).Background(Colors.Blue.Lighten5).Padding(4).Text("Kết quả").Bold();
-                            });
-
-                            if (clsOrders.Count == 0)
-                            {
-                                table.Cell().ColumnSpan(4).Border(1).Padding(6).Text("Không có chỉ định CLS/DVKT.");
-                            }
-                            else
-                            {
-                                var index = 1;
-                                foreach (var order in clsOrders)
-                                {
-                                    var latest = order.DvktKetQuas.OrderByDescending(x => x.ThoiGianThucHien ?? DateTime.MinValue).FirstOrDefault();
-                                    table.Cell().Border(1).Padding(4).Text(index.ToString());
-                                    table.Cell().Border(1).Padding(4).Text(Safe(order.IdDvktNavigation?.TenDvkt));
-                                    table.Cell().Border(1).Padding(4).Text(StatusText(order.TrangThai));
-                                    table.Cell().Border(1).Padding(4).Text(Safe(latest?.KetQuaText));
-                                    index++;
-                                }
-                            }
-                        });
-
-                        stack.Item().Text("V. ĐƠN THUỐC").Bold().FontSize(13).FontColor(Colors.Blue.Darken3);
-                        stack.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(columns =>
-                            {
-                                columns.ConstantColumn(34);
-                                columns.RelativeColumn();
-                                columns.ConstantColumn(60);
-                                columns.RelativeColumn();
-                            });
-                            table.Header(header =>
-                            {
-                                header.Cell().Border(1).Background(Colors.Green.Lighten5).Padding(4).Text("STT").Bold();
-                                header.Cell().Border(1).Background(Colors.Green.Lighten5).Padding(4).Text("Thuốc").Bold();
-                                header.Cell().Border(1).Background(Colors.Green.Lighten5).Padding(4).Text("SL").Bold();
-                                header.Cell().Border(1).Background(Colors.Green.Lighten5).Padding(4).Text("Cách dùng").Bold();
-                            });
-
-                            if (prescriptionItems.Count == 0)
-                            {
-                                table.Cell().ColumnSpan(4).Border(1).Padding(6).Text("Không có thuốc trong lượt khám này.");
-                            }
-                            else
-                            {
-                                var index = 1;
-                                foreach (var item in prescriptionItems)
-                                {
-                                    var usage = string.Join(" - ", new[]
-                                    {
-                                        item.Sang.HasValue ? $"Sáng {item.Sang}" : null,
-                                        item.Trua.HasValue ? $"Trưa {item.Trua}" : null,
-                                        item.Chieu.HasValue ? $"Chiều {item.Chieu}" : null,
-                                        item.Toi.HasValue ? $"Tối {item.Toi}" : null,
-                                        item.GhiChu
-                                    }.Where(x => !string.IsNullOrWhiteSpace(x)));
-                                    table.Cell().Border(1).Padding(4).Text(index.ToString());
-                                    table.Cell().Border(1).Padding(4).Text(Safe(item.IdThuocNavigation?.Ten));
-                                    table.Cell().Border(1).Padding(4).AlignCenter().Text((item.SoLuong ?? 0).ToString());
-                                    table.Cell().Border(1).Padding(4).Text(Safe(usage));
-                                    index++;
-                                }
-                            }
-                        });
-
-                        stack.Item().PaddingTop(18).Row(row =>
-                        {
-                            row.RelativeItem();
-                            row.ConstantItem(240).AlignCenter().Column(sign =>
-                            {
-                                sign.Item().Text($"Ngày {printedAt:dd} tháng {printedAt:MM} năm {printedAt:yyyy}").Italic();
-                                sign.Item().Text("BÁC SĨ KHÁM BỆNH").Bold();
-                                sign.Item().Text("(Ký, ghi rõ họ tên)").Italic().FontSize(10);
-                                sign.Item().PaddingTop(42).Text(Safe(bacSi?.HoTen, "Bác sĩ khám bệnh")).Bold();
-                            });
-                        });
-                    });
-                });
-            }).GeneratePdf();
-
-            var fileName = $"TOM_TAT_KHAM_{patientCode}_{printedAt:yyyyMMddHHmmss}.pdf";
-            await _audit.WriteAsync(
-                id,
-                "PRINT_DOCUMENT",
-                "TOM_TAT_KHAM",
-                null,
-                duLieuSau: new { fileName });
-
-            Response.Headers["Content-Disposition"] = $"inline; filename=\"{fileName}\"";
-            return File(pdf, "application/pdf");
-        }
-
         [HttpGet("{id}/phieu-chi-dinh-xet-nghiem/pdf")]
         [Authorize]
         public async Task<IActionResult> ExportPhieuChiDinhXetNghiemPdf(long id, [FromQuery] long[]? chiDinhIds)
@@ -1651,6 +1080,7 @@ namespace Clinic.Api.Controllers
             if (featurePermissionError != null)
                 return featurePermissionError;
 
+            if(!await FormRules.CanPrint(_db,User,kham))return Forbid();
             var requestedOrderIds = (chiDinhIds ?? Array.Empty<long>())
                 .Where(x => x > 0)
                 .Distinct()
@@ -1765,8 +1195,7 @@ namespace Clinic.Api.Controllers
             static string DateOnlyText(DateOnly? value)
                 => value.HasValue ? value.Value.ToString("dd/MM/yyyy") : "---";
 
-            static string GenderText(string? value)
-                => string.IsNullOrWhiteSpace(value) ? "---" : value.Trim();
+            static string GenderText(string? value) => FormRules.Sex(value);
 
             static string AgeText(DateOnly? birthDate, DateOnly today)
             {
@@ -1799,7 +1228,7 @@ namespace Clinic.Api.Controllers
             {
                 var room = order.IdDvktNavigation.DvktPhongs
                     .Select(x => x.IdPhongNavigation)
-                    .FirstOrDefault(x => x != null);
+                    .FirstOrDefault(x => x != null && x.HoatDong != false);
 
                 var roomName = Safe(room?.TenPhong, Safe(order.IdDvktNavigation.IdNhomNavigation?.TenNhom, "Phòng thực hiện"));
                 var meta = new List<string>();
@@ -1849,7 +1278,7 @@ namespace Clinic.Api.Controllers
                 });
             }
 
-            static void ChoRayLogo(IContainer container)
+            static void ClinicLogo(IContainer container)
             {
                 container.Width(48).Height(48)
                     .Border(2)
@@ -1857,9 +1286,9 @@ namespace Clinic.Api.Controllers
                     .Padding(3)
                     .AlignCenter()
                     .AlignMiddle()
-                    .Text("CR")
+                    .Text("TIUV")
                     .Bold()
-                    .FontSize(18)
+                    .FontSize(14)
                     .FontColor(Colors.Teal.Darken2);
             }
 
@@ -1877,8 +1306,9 @@ namespace Clinic.Api.Controllers
             var patientCode = Safe(bn?.MaBn, id.ToString());
             var departmentName = Safe(phong?.KhoaPhong ?? bacSi?.KhoaPhong, "Khoa Khám bệnh");
             var clinicName = Safe(phong?.TenPhong, "Phòng khám");
-            var paymentObject = Safe(ReadMetaString(hoSo?.GhiChu, "paymentObject"), "Không BHYT");
-            var diagnosis = Safe(kham.ChanDoanCuoi, Safe(kham.ChanDoanSoBo, Safe(kham.IdBenhNavigation?.Ten)));
+            var paymentObject = Safe(ReadMetaString(hoSo?.GhiChu, "paymentObject"), "Tự phí");
+            var diagnosis = string.Join(" · ",orders.Select(x=>x.ChanDoanChiDinh).Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct());
+            if(diagnosis=="")diagnosis=Safe(kham.ChanDoanSoBo,"Chưa ghi nhận");
             var queueNumber = Math.Max(1, (int)(Math.Abs(id) % 900) + 100);
             var serviceRows = orders
                 .Select(order =>
@@ -1912,14 +1342,14 @@ namespace Clinic.Api.Controllers
 
                     page.Header().Column(header =>
                     {
+                        header.Item().AlignCenter().Text("DỮ LIỆU MÔ PHỎNG – KHÔNG DÙNG ĐỂ KHÁM CHỮA BỆNH").Bold().FontColor(Colors.Red.Darken3).FontSize(10);
                         header.Item().Row(row =>
                         {
-                            row.ConstantItem(58).Element(ChoRayLogo);
+                            row.ConstantItem(58).Element(ClinicLogo);
 
                             row.RelativeItem().Column(left =>
                             {
-                                left.Item().Text("BỘ Y TẾ").FontSize(10).FontColor(Colors.Blue.Darken3);
-                                left.Item().Text("BỆNH VIỆN CHỢ RẪY").Bold().FontSize(12).FontColor(Colors.Green.Darken2);
+                                left.Item().Text(HttpContext.RequestServices.GetRequiredService<IConfiguration>()["Clinic:Name"]??"Chưa cấu hình tên cơ sở").Bold().FontSize(12).FontColor(Colors.Green.Darken2);
                                 left.Item().Text(departmentName).Bold().FontSize(11).FontColor(Colors.Blue.Darken3);
                             });
 
@@ -1954,10 +1384,10 @@ namespace Clinic.Api.Controllers
 
                     page.Content().PaddingTop(4).Column(stack =>
                     {
-                        stack.Item().AlignCenter().Text("PHIẾU STT THỰC HIỆN").Bold().FontSize(18);
+                        stack.Item().AlignCenter().Text("PHIẾU CHỈ ĐỊNH DỊCH VỤ KỸ THUẬT").Bold().FontSize(18);
                         stack.Item().AlignCenter().Text(t =>
                         {
-                            t.Span("Ngày chỉ định XN: ").Bold().FontSize(13);
+                            t.Span("Ngày chỉ định: ").Bold().FontSize(13);
                             t.Span($"{orderedAt:HH:mm:ss dd/MM/yyyy}").Bold().FontSize(13);
                         });
 
@@ -2095,12 +1525,11 @@ namespace Clinic.Api.Controllers
                             });
                         });
 
-                        stack.Item().PaddingTop(82).Text("Lời dặn trước khi thực hiện xét nghiệm máu: Xét nghiệm đường huyết, mỡ máu (cholesterol, Triglyceride,...) nên lấy máu trước khi ăn sáng.").FontSize(10);
                     });
                 });
             }).GeneratePdf();
 
-            var fileName = $"PHIEU_CHI_DINH_XET_NGHIEM_{patientCode}_{printedAt:yyyyMMddHHmmss}.pdf";
+            var fileName = $"PHIEU_CHI_DINH_DVKT_{patientCode}_{printedAt:yyyyMMddHHmmss}.pdf";
             await _audit.WriteAsync(
                 id,
                 "PRINT_DOCUMENT",
@@ -2135,16 +1564,47 @@ namespace Clinic.Api.Controllers
             if (permissionError != null)
                 return permissionError;
 
+            var cancellationToken = HttpContext.RequestAborted;
+            await using var tx = await _db.Database.BeginTransactionAsync(cancellationToken);
+            if (!await EncounterWriteLock.TryAcquireAsync(_db, cancellationToken))
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+                {
+                    state = "ENCOUNTER_CREATE_BUSY",
+                    message = "Hệ thống đang xử lý hồ sơ. Vui lòng thử lại."
+                });
+
+            var encounter = kham.IdHoSoNavigation;
+            await _db.Entry(kham).ReloadAsync(cancellationToken);
+            if (encounter != null)
+                await _db.Entry(encounter).ReloadAsync(cancellationToken);
+
             if (Normalize(kham.TrangThai) == TrangThai.Huy)
             {
                 return BadRequest(new { success = false, message = "Ho so da huy, khong the mo lai." });
             }
+
+            if (Normalize(kham.TrangThai) != TrangThai.DaKham)
+                return Conflict(new { state = "VISIT_NOT_COMPLETED", message = "Chỉ mở lại lượt đã khám xong." });
 
             var hasPaidInvoice = await HasPaidInvoiceForVisit(kham.Id);
 
             if (kham.IdHoSoNavigation != null &&
                 _hoSoTrangThai.NormalizeStatus(kham.IdHoSoNavigation.TrangThai) == HoSoTrangThaiService.DaHuy)
                 return BadRequest(new { success = false, message = "Ho so da huy, khong the mo lai." });
+
+            if (encounter?.IdBenhNhan is long patientId)
+            {
+                var otherStatuses = await _db.HoSoBenhAns.AsNoTracking()
+                    .Where(h => h.IdBenhNhan == patientId && h.Id != encounter.Id)
+                    .Select(h => h.TrangThai).ToListAsync(cancellationToken);
+                if (otherStatuses.Any(_hoSoTrangThai.IsActiveReceptionFlow))
+                    return Conflict(new
+                    {
+                        success = false,
+                        state = "ACTIVE_ENCOUNTER_EXISTS",
+                        message = "Bệnh nhân còn hồ sơ khác đang hoạt động. Vui lòng xử lý hồ sơ đó trước khi mở lại."
+                    });
+            }
 
             var actorId = GetCurrentUserId();
             kham.IdBacSi = actorId ?? kham.IdBacSi;
@@ -2186,7 +1646,8 @@ namespace Clinic.Api.Controllers
                 }
             }
 
-            await _db.SaveChangesAsync();
+            await _db.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
             await _audit.WriteAsync(
                 kham.Id,
                 "REOPEN_EXAM",
@@ -2211,89 +1672,8 @@ namespace Clinic.Api.Controllers
 
         [HttpPost("{id}/dichVu")]
         [Authorize]
-        public async Task<IActionResult> ChiDinhDichVu(long id, [FromBody] List<ChiDinhDichVuDto> ds)
-        {
-            if (ds == null || ds.Count == 0)
-                return BadRequest(new { success = false, message = "Danh sach dich vu trong." });
-
-            using var tran = await _db.Database.BeginTransactionAsync();
-            try
-            {
-                var kham = await _db.LanKhams.FindAsync(id);
-                if (kham == null)
-                    return NotFound(new { success = false, message = "Khong tim thay luot kham." });
-
-                var featurePermissionError = await EnsureKhamBenhPermissionAsync("them");
-                if (featurePermissionError != null)
-                    return featurePermissionError;
-
-                var permissionError = await EnsureCanTouchVisit(kham);
-                if (permissionError != null)
-                    return permissionError;
-
-                if (IsLockedLanKhamForDoctor(kham.TrangThai) || await HasPaidInvoiceForVisit(kham.Id))
-                    return BadRequest(new { success = false, message = "Luot kham da khoa/thanh toan, khong the chi dinh dich vu." });
-
-                foreach (var item in ds)
-                {
-                    var isDuplicate = await _db.LanKhamDichVus.AnyAsync(x =>
-                        x.IdLanKham == id &&
-                        x.IdDichVu == item.IdDichVu &&
-                        x.TrangThaiThucHien != TrangThai.Huy &&
-                        x.TrangThaiThucHien != "HUY" &&
-                        x.TrangThaiThucHien != "canceled");
-
-                    if (isDuplicate)
-                        return BadRequest(new { success = false, message = $"Dich vu {item.IdDichVu} da duoc chi dinh cho lan kham nay." });
-
-                    var gia = await _db.DichVuGia
-                        .Where(x => x.IdDichVu == item.IdDichVu && (x.HoatDong ?? false))
-                        .OrderByDescending(x => x.NgayApDung)
-                        .Select(x => x.DonGia)
-                        .FirstOrDefaultAsync();
-
-                    _db.LanKhamDichVus.Add(new LanKhamDichVu
-                    {
-                        IdLanKham = id,
-                        IdDichVu = item.IdDichVu,
-                        SoLuong = item.SoLuong,
-                        DonGia = gia,
-                        TrangThaiThucHien = TrangThai.ChoThucHien,
-                        GhiChu = item.GhiChu
-                    });
-                }
-
-                kham.TrangThai = TrangThai.ChoThucHien;
-                kham.UpdatedAt = DateTime.Now;
-
-                var hoaDon = new HoaDon
-                {
-                    MaHd = "HDCLS_" + DateTime.Now.Ticks,
-                    IdLanKham = id,
-                    IdBenhNhan = kham.IdBenhNhan,
-                    LoaiHoaDon = "DVKT",
-                    TrangThai = "CHUA_THANH_TOAN",
-                    NgayTao = DateTime.Now
-                };
-                _db.HoaDons.Add(hoaDon);
-
-                await _db.SaveChangesAsync();
-                await tran.CommitAsync();
-                await _audit.WriteAsync(
-                    id,
-                    "CREATE_SERVICE_ORDER",
-                    "LAN_KHAM_DICH_VU",
-                    null,
-                    duLieuSau: ds);
-
-                return Ok(new { success = true, message = "Chi dinh DVKT thanh cong." });
-            }
-            catch (Exception ex)
-            {
-                await tran.RollbackAsync();
-                return BadRequest(new { success = false, message = "Loi khi chi dinh DVKT", error = ex.Message });
-            }
-        }
+        public IActionResult RejectLegacyServiceOrder() =>
+            StatusCode(403, new { message = "Vui lòng dùng chức năng dịch vụ khám hoặc chỉ định cận lâm sàng trên lượt khám." });
 
         [HttpPatch("{id}/cancel")]
         [Authorize]
@@ -2309,7 +1689,9 @@ namespace Clinic.Api.Controllers
                 });
             }
 
+            await using var tx = await _db.Database.BeginTransactionAsync();
             var kham = await _db.LanKhams
+                .FromSqlInterpolated($"SELECT * FROM dbo.lan_kham WITH (UPDLOCK, ROWLOCK) WHERE id = {id}")
                 .Include(x => x.IdHoSoNavigation)
                 .FirstOrDefaultAsync(x => x.Id == id);
 
@@ -2323,6 +1705,9 @@ namespace Clinic.Api.Controllers
             var permissionError = await EnsureCanTouchVisit(kham);
             if (permissionError != null)
                 return permissionError;
+
+            if (kham.TrangThai?.Trim().ToUpperInvariant() is TrangThai.Huy or "HUY")
+                return Conflict(new { success = false, state = "ALREADY_CANCELLED", message = "Lượt khám đã hủy." });
 
             if (string.Equals(kham.TrangThai, TrangThai.DangKham, StringComparison.OrdinalIgnoreCase))
             {
@@ -2387,13 +1772,18 @@ namespace Clinic.Api.Controllers
                 reason,
                 duLieuSau: new { kham.TrangThai, kham.GhiChu });
 
-            return Ok(new { success = true, message = "Da huy luot kham." });
+            await tx.CommitAsync();
+            return Ok(new { success = true, message = "Đã hủy lượt khám." });
         }
 
         [HttpGet("~/api/benhNhan/{id}/lichSuKham")]
         public async Task<IActionResult> GetLichSuKham(long id)
         {
+            var actor = User.ActorId();
+            var canReadAcrossDoctors = await HasCrossDoctorEditPermission(actor);
             var list = await _db.LanKhams
+                .Where(x => canReadAcrossDoctors || x.IdBacSi == actor ||
+                    (x.IdBacSi == null && _db.BacSiPhongs.Any(p => p.IdBacSi == actor && p.IdPhong == x.IdPhong)))
                 .Include(x => x.IdPhongNavigation)
                 .Where(x => x.IdBenhNhan == id)
                 .OrderByDescending(x => x.CreatedAt)
@@ -2452,13 +1842,17 @@ namespace Clinic.Api.Controllers
             var list = await _db.BacSiPhongs
                 .Include(x => x.IdPhongNavigation)
                 .Where(x => x.IdBacSi == idBacSi)
-                .OrderBy(x => x.IdPhongNavigation.KhoaPhong)
+                .Where(x => x.IdPhongNavigation.HoatDong != false || x.IdPhongNavigation.LanKhams.Any(v =>
+                    (v.IdBacSi == idBacSi || !v.IdBacSi.HasValue) &&
+                    (v.TrangThai == TrangThai.ChoKham || v.TrangThai == TrangThai.DangKham || v.TrangThai == TrangThai.DaThanhToan)))
+                .OrderBy(x => x.IdPhongNavigation.HoatDong == false)
+                .ThenBy(x => x.IdPhongNavigation.KhoaPhong)
                 .ThenBy(x => x.IdPhongNavigation.TenPhong)
                 .Select(x => new
                 {
                     x.IdPhong,
                     MaPhong = x.IdPhongNavigation.MaPhong,
-                    TenPhong = x.IdPhongNavigation.TenPhong,
+                    TenPhong = x.IdPhongNavigation.HoatDong == false ? x.IdPhongNavigation.TenPhong + " (lượt cũ)" : x.IdPhongNavigation.TenPhong,
                     Khoa = x.IdPhongNavigation.KhoaPhong
                 })
                 .ToListAsync();
@@ -2500,7 +1894,7 @@ namespace Clinic.Api.Controllers
 
             var phong = await _db.BacSiPhongs
                 .Include(x => x.IdPhongNavigation)
-                .Where(x => x.IdBacSi == id)
+                .Where(x => x.IdBacSi == id && x.IdPhongNavigation.HoatDong != false)
                 .OrderBy(x => x.IdPhongNavigation.KhoaPhong)
                 .ThenBy(x => x.IdPhongNavigation.TenPhong)
                 .Select(x => new
@@ -2518,6 +1912,17 @@ namespace Clinic.Api.Controllers
 
             return Ok(phong);
         }
+
+        private IQueryable<SinhHieu> LatestVitalSigns(LanKham visit) => _db.SinhHieus.AsNoTracking()
+            .Where(x => x.IdLanKham == visit.Id || (x.Id == visit.IdSinhHieu && visit.IdHoSo.HasValue &&
+                x.IdLanKhamNavigation.IdHoSo == visit.IdHoSo && x.IdLanKhamNavigation.IdBenhNhan == visit.IdBenhNhan))
+            .OrderByDescending(x => x.ThoiGianDo)
+            .ThenByDescending(x => x.Id);
+
+        private static bool HasUsableVitalSigns(SinhHieu? vital) => vital is not null &&
+            (vital.NhietDo is >= 30 and <= 45 || vital.NhipTim is >= 30 and <= 220 || vital.SpO2 is >= 0 and <= 100 ||
+             vital.HuyetApTamThu is > 0 || vital.HuyetApTamTruong is > 0 || vital.NhipTho is > 0 ||
+             vital.CanNang is > 0 || vital.ChieuCao is > 0);
 
         private long? GetCurrentUserId()
         {
@@ -2639,6 +2044,8 @@ namespace Clinic.Api.Controllers
                 });
             }
 
+            if (kham.IdBacSi == null && kham.IdPhong == null && !await HasCrossDoctorEditPermission(actorId.Value))
+                return Forbid();
             if (!kham.IdBacSi.HasValue && kham.IdPhong.HasValue)
             {
                 var doctorInRoom = await _db.BacSiPhongs
@@ -2756,7 +2163,7 @@ namespace Clinic.Api.Controllers
             LanKham kham,
             string paperType,
             GiayKetLuanKhamDto paper,
-            DateTime followUpDate,
+            DateTime? followUpDate,
             bool signedFollowUp)
         {
             var now = DateTime.Now;
@@ -2878,7 +2285,7 @@ namespace Clinic.Api.Controllers
             {
                 "HEN_KHAM" => "GIẤY HẸN KHÁM LẠI",
                 "NHAP_VIEN" => "GIẤY KHÁM BỆNH VÀO VIỆN",
-                "CHUYEN_VIEN" => "GIẤY CHUYỂN TUYẾN KHÁM BỆNH, CHỮA BỆNH BHYT",
+                "CHUYEN_VIEN" => "GIẤY CHUYỂN TUYẾN KHÁM BỆNH, CHỮA BỆNH",
                 "KHONG_KHAM" => "PHIẾU GHI NHẬN KHÔNG KHÁM",
                 _ => "KẾT LUẬN CHO VỀ"
             };
@@ -3024,6 +2431,8 @@ namespace Clinic.Api.Controllers
                 ?? dto.GiayHenKhamLai?.HinhThucDieuTri
                 ?? dto.HuongXuTri);
         }
+
+        internal static bool IsNoExam(string? treatment) => IsTreatment(FoldText(treatment), "KHONG KHAM");
 
         private static bool IsTreatment(string treatmentKey, string expected)
         {

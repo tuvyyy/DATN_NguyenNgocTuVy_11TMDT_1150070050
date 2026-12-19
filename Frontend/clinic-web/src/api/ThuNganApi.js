@@ -13,11 +13,39 @@ const getAuthToken = () => {
   }
 };
 
+const getAuthHeaders = () => {
+  const token = getAuthToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
+export const cancelExamFee = async (id, lyDo) => {
+  const res = await axios.patch(`${API_BASE}/${id}/huy-phi-kham`, { lyDo }, { headers: getAuthHeaders() });
+  return res.data;
+};
+
+export const getMedicinePrescriptions = async (search, page, signal) => {
+  const res = await axios.get(`${API_BASE}/don-thuoc`, {
+    params: { search, page },
+    headers: getAuthHeaders(),
+    signal,
+  });
+  return res.data;
+};
+
+export const createMedicineInvoice = async (idDonThuoc, signal) => {
+  const res = await axios.post(`${API_BASE}/tao-hoa-don-thuoc`, { idDonThuoc }, {
+    headers: getAuthHeaders(),
+    signal,
+  });
+  return res.data;
+};
+
 // ================== DANH SÁCH CHỜ THANH TOÁN ==================
 export const getWaitingPatients = async (type = "") => {
   try {
     const res = await axios.get(`${API_BASE}/benh-nhan-cho-thanh-toan`, {
       params: { loai: type || "" },
+      headers: getAuthHeaders(),
     });
     return res.data;
   } catch (err) {
@@ -26,12 +54,23 @@ export const getWaitingPatients = async (type = "") => {
   }
 };
 
+export const getInvoicePage = async (params, signal) => {
+  const res = await axios.get(`${API_BASE}/benh-nhan-cho-thanh-toan`, {
+    params,
+    headers: getAuthHeaders(),
+    signal,
+  });
+  return res.data;
+};
+
 // ================== XEM CHI TIẾT HÓA ĐƠN ==================
 export const getBillDetail = async (idOrCode) => {
   try {
     if (!idOrCode) return null;
     const url = `${API_BASE}/ma/${idOrCode}`;
-    const res = await axios.get(url);
+    const res = await axios.get(url, {
+      headers: getAuthHeaders(),
+    });
     return res.data;
   } catch (err) {
     console.error("❌ Lỗi khi lấy chi tiết hóa đơn:", err);
@@ -41,8 +80,9 @@ export const getBillDetail = async (idOrCode) => {
 // ================== TẠO URL THANH TOÁN VNPAY ==================
 export const getVnpayPaymentUrl = async (maHoaDon) => {
   try {
-    const res = await axios.get(
+    const res = await axios.post(
       `https://localhost:7007/api/Vnpay/CreatePaymentUrl`,
+      null,
       {
         params: { maHd: maHoaDon },
         headers: getAuthToken() ? { Authorization: `Bearer ${getAuthToken()}` } : {},
@@ -93,7 +133,7 @@ export const confirmPayment = async (idOrCode, idThuNgan, hinhThucThanhToan = "T
 };
 
 // ================== IN PHIẾU THU ==================
-export const getReceipt = async (idOrCode) => {
+export const getReceipt = async (idOrCode,pdf=false) => {
   try {
     if (!idOrCode) return null;
     const isStringCode =
@@ -101,7 +141,10 @@ export const getReceipt = async (idOrCode) => {
     const url = isStringCode
       ? `${API_BASE}/phieu-thu/ma/${idOrCode}`
       : `${API_BASE}/phieu-thu/${idOrCode}`;
-    const res = await axios.get(url);
+    const res = await axios.get(url, {
+      ...(pdf?{params:{pdf:true},responseType:"blob"}:{}),
+      headers: getAuthHeaders(),
+    });
     return res.data;
   } catch (err) {
     console.error("❌ Lỗi khi lấy phiếu thu:", err);

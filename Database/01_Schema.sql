@@ -245,7 +245,7 @@ CREATE TABLE [dbo].[hoa_don](
 	[trang_thai] [varchar](20) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[ngay_tao] [datetime] NULL,
 	[ngay_thanh_toan] [datetime] NULL,
-	[ghi_chu] [varchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
+	[ghi_chu] [nvarchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 PRIMARY KEY CLUSTERED
 (
 	[id] ASC
@@ -338,7 +338,7 @@ CREATE TABLE [dbo].[don_thuoc](
 	[ngay_ke] [datetime] NULL,
 	[so_ngay_uong] [int] NULL,
 	[tong_tien] [decimal](18, 2) NULL,
-	[ghi_chu] [varchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
+	[ghi_chu] [nvarchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 PRIMARY KEY CLUSTERED
 (
 	[id] ASC
@@ -628,7 +628,7 @@ GO
 CREATE TABLE [dbo].[thuoc](
 	[id] [bigint] IDENTITY(1,1) NOT NULL,
 	[ma] [varchar](50) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL,
-	[ten] [varchar](150) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL,
+	[ten] [nvarchar](150) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL,
 	[ham_luong] [nvarchar](50) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[don_vi] [nvarchar](50) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[hang_sx] [nvarchar](100) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
@@ -699,12 +699,22 @@ SET ANSI_NULLS ON
 GO
 SET QUOTED_IDENTIFIER ON
 GO
+CREATE TABLE [dbo].[khoa](
+	[id] [int] IDENTITY(1,1) NOT NULL CONSTRAINT [PK_khoa] PRIMARY KEY,
+	[ma_khoa] [varchar](24) NOT NULL CONSTRAINT [UQ_khoa_ma] UNIQUE,
+	[ten_khoa] [nvarchar](100) NOT NULL,
+	[loai] [varchar](4) NOT NULL CONSTRAINT [CK_khoa_loai] CHECK ([loai] IN ('KHOA', 'KHOI')),
+	[hoat_dong] [bit] NOT NULL CONSTRAINT [DF_khoa_hoat_dong] DEFAULT ((1))
+)
+GO
 CREATE TABLE [dbo].[phong_thuc_hien](
 	[id] [int] IDENTITY(1,1) NOT NULL,
+	[ma_phong] [varchar](20) NULL,
 	[ten_phong] [nvarchar](100) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[tang] [int] NULL,
 	[hoat_dong] [bit] NULL,
 	[id_khu_tiep_don] [int] NULL,
+	[id_khoa] [int] NULL CONSTRAINT [FK_phong_thuc_hien_khoa] REFERENCES [dbo].[khoa] ([id]),
 PRIMARY KEY CLUSTERED
 (
 	[id] ASC
@@ -716,11 +726,14 @@ SET ANSI_NULLS ON
 GO
 SET QUOTED_IDENTIFIER ON
 GO
+CREATE UNIQUE INDEX [UX_phong_thuc_hien_ma] ON [dbo].[phong_thuc_hien] ([ma_phong]) WHERE [ma_phong] IS NOT NULL
+GO
 CREATE TABLE [dbo].[phong_kham](
 	[id] [int] IDENTITY(1,1) NOT NULL,
 	[ma_phong] [varchar](20) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL,
 	[ten_phong] [nvarchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[khoa_phong] [nvarchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
+	[id_khoa] [int] NULL CONSTRAINT [FK_phong_kham_khoa] REFERENCES [dbo].[khoa] ([id]),
 	[mo_ta] [nvarchar](max) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[hoat_dong] [bit] NULL,
 	[id_khu_tiep_don] [int] NULL,
@@ -823,7 +836,7 @@ CREATE TABLE [dbo].[dat_lich](
 	[id_nguoi_cap_nhat] [bigint] NULL,
 	[thoi_gian_nhac] [datetime] NULL,
 	[da_gui_nhac] [bit] NULL,
-	[ghi_chu] [varchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
+	[ghi_chu] [nvarchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[active] [bit] NULL,
 	[created_at] [datetime] NULL,
 	[updated_at] [datetime] NULL,
@@ -1119,11 +1132,11 @@ CREATE TABLE [dbo].[lan_kham](
 	[id_phong] [int] NULL,
 	[thoi_gian_bat_dau] [datetime] NULL,
 	[thoi_gian_ket_thuc] [datetime] NULL,
-	[ly_do] [varchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
-	[chan_doan_so_bo] [varchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
-	[chan_doan_cuoi] [varchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
+	[ly_do] [nvarchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
+	[chan_doan_so_bo] [nvarchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
+	[chan_doan_cuoi] [nvarchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[ket_qua_kham] [nvarchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
-	[huong_xu_tri] [varchar](50) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
+	[huong_xu_tri] [nvarchar](50) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[ghi_chu] [nvarchar](max) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[trang_thai] [varchar](30) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[created_at] [datetime] NULL,
@@ -1177,7 +1190,7 @@ CREATE TABLE [dbo].[ho_so_benh_an](
 	[ma_hs] [varchar](30) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL,
 	[ngay_tao] [datetime] NULL,
 	[id_nguoi_tao] [bigint] NULL,
-	[chan_doan] [varchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
+	[chan_doan] [nvarchar](255) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[ghi_chu] [nvarchar](max) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[trang_thai] [varchar](50) COLLATE SQL_Latin1_General_CP1_CI_AS NULL,
 	[UpdatedAt] [datetime] NULL,
@@ -1884,4 +1897,57 @@ REFERENCES [dbo].[bo_chi_dinh] ([id])
 GO
 ALTER TABLE [dbo].[bo_chi_dinh_ct]  WITH CHECK ADD FOREIGN KEY([id_dich_vu])
 REFERENCES [dbo].[dich_vu] ([id])
+GO
+GO
+-- Áp dụng một lần trước khi chạy phiên bản biểu mẫu. Không chuyển đổi giá trị cũ.
+SET XACT_ABORT ON;
+BEGIN TRANSACTION;
+IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID(N'dbo.benh_nhan')
+    AND name='gioi_tinh' AND TYPE_NAME(user_type_id)='varchar' AND max_length=10)
+    ALTER TABLE dbo.benh_nhan ALTER COLUMN gioi_tinh nvarchar(10) NULL;
+IF COL_LENGTH('dbo.dvkt_ket_qua', 'nguoi_nhap_id') IS NULL
+    ALTER TABLE dbo.dvkt_ket_qua ADD nguoi_nhap_id bigint NULL;
+IF COL_LENGTH('dbo.dvkt_ket_qua', 'nhap_luc') IS NULL
+    ALTER TABLE dbo.dvkt_ket_qua ADD nhap_luc datetime2 NULL;
+IF COL_LENGTH('dbo.dvkt_ket_qua', 'ket_luan_ct') IS NULL
+    ALTER TABLE dbo.dvkt_ket_qua ADD ket_luan_ct nvarchar(2000) NULL;
+IF COL_LENGTH('dbo.dvkt_ket_qua', 'di_ung_ct') IS NULL
+    ALTER TABLE dbo.dvkt_ket_qua ADD di_ung_ct nvarchar(500) NULL;
+IF COL_LENGTH('dbo.dvkt_ket_qua', 'dan_do_ct') IS NULL
+    ALTER TABLE dbo.dvkt_ket_qua ADD dan_do_ct nvarchar(1000) NULL;
+IF COL_LENGTH('dbo.dvkt_ket_qua', 'lan_chup') IS NULL
+    ALTER TABLE dbo.dvkt_ket_qua ADD lan_chup int NULL;
+IF COL_LENGTH('dbo.dvkt_ket_qua', 'bac_si_doc_id') IS NULL
+    ALTER TABLE dbo.dvkt_ket_qua ADD bac_si_doc_id bigint NULL;
+IF COL_LENGTH('dbo.dvkt_ket_qua', 'xac_nhan_luc') IS NULL
+    ALTER TABLE dbo.dvkt_ket_qua ADD xac_nhan_luc datetime2 NULL;
+IF COL_LENGTH('dbo.dvkt_ket_qua', 'mau_ket_qua') IS NULL
+    ALTER TABLE dbo.dvkt_ket_qua ADD mau_ket_qua varchar(12) NULL;
+IF COL_LENGTH('dbo.don_thuoc', 'ma_don_in') IS NULL
+    ALTER TABLE dbo.don_thuoc ADD ma_don_in varchar(14) NULL;
+IF COL_LENGTH('dbo.don_thuoc', 'nguoi_dua_tre') IS NULL
+    ALTER TABLE dbo.don_thuoc ADD nguoi_dua_tre nvarchar(120) NULL;
+IF COL_LENGTH('dbo.don_thuoc', 'can_nang_ke') IS NULL
+    ALTER TABLE dbo.don_thuoc ADD can_nang_ke float NULL;
+IF COL_LENGTH('dbo.don_thuoc', 'ma_bao_hiem') IS NULL
+    ALTER TABLE dbo.don_thuoc ADD ma_bao_hiem nvarchar(30) NULL;
+IF COL_LENGTH('dbo.don_thuoc', 'lien_he_ke') IS NULL
+    ALTER TABLE dbo.don_thuoc ADD lien_he_ke nvarchar(30) NULL;
+IF COL_LENGTH('dbo.chi_tiet_don_thuoc','hoat_chat_ke') IS NULL
+    ALTER TABLE dbo.chi_tiet_don_thuoc ADD hoat_chat_ke nvarchar(250) NULL;
+IF COL_LENGTH('dbo.chi_tiet_don_thuoc','ham_luong_ke') IS NULL
+    ALTER TABLE dbo.chi_tiet_don_thuoc ADD ham_luong_ke nvarchar(120) NULL;
+IF COL_LENGTH('dbo.chi_tiet_don_thuoc','ten_thuoc_ke') IS NULL
+    ALTER TABLE dbo.chi_tiet_don_thuoc ADD ten_thuoc_ke nvarchar(512) NULL;
+IF COL_LENGTH('dbo.chi_tiet_don_thuoc', 'duong_dung') IS NULL
+    ALTER TABLE dbo.chi_tiet_don_thuoc ADD duong_dung nvarchar(80) NULL;
+IF COL_LENGTH('dbo.chi_tiet_don_thuoc', 'loai_ten') IS NULL
+    ALTER TABLE dbo.chi_tiet_don_thuoc ADD loai_ten varchar(12) NULL;
+IF COL_LENGTH('dbo.chi_dinh_dvkt', 'bac_si_chi_dinh_id') IS NULL
+    ALTER TABLE dbo.chi_dinh_dvkt ADD bac_si_chi_dinh_id bigint NULL;
+IF COL_LENGTH('dbo.chi_dinh_dvkt', 'chan_doan_chi_dinh') IS NULL
+    ALTER TABLE dbo.chi_dinh_dvkt ADD chan_doan_chi_dinh nvarchar(512) NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.don_thuoc') AND name='UX_don_thuoc_ma_don_in')
+    EXEC(N'CREATE UNIQUE INDEX UX_don_thuoc_ma_don_in ON dbo.don_thuoc(ma_don_in) WHERE ma_don_in IS NOT NULL');
+COMMIT TRANSACTION;
 GO

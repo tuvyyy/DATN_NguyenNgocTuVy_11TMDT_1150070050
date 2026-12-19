@@ -18,6 +18,7 @@
 
 # Files generated while using the app
 Backend/Clinic.Api/wwwroot/pdf-ketqua/
+Backend/Clinic.Api/App_Data/clinical-results/
 Backend/Clinic.Api/wwwroot/uploads/
 
 # OS

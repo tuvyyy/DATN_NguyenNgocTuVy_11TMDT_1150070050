@@ -134,11 +134,23 @@ if (args.Contains("--database"))
     var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../"));
     var backend = Path.Combine(root, "Backend/Clinic.Api");
     if (!Directory.Exists(backend)) throw new Exception("Cannot locate repository for read-only database checks.");
-    var config = new ConfigurationBuilder().SetBasePath(backend).AddJsonFile("appsettings.json").AddJsonFile("appsettings.Development.json", true).Build();
+    string? connection;
+    if (args.Contains("--isolated"))
+    {
+        var database = Environment.GetEnvironmentVariable("CLINIC_ISOLATED_DB") ?? "";
+        if (!System.Text.RegularExpressions.Regex.IsMatch(database, @"\ADACN_E2E_[a-f0-9]{12}\z"))
+            throw new InvalidOperationException("Expected isolated workflow database.");
+        connection = $@"Server=lpc:.\SQLEXPRESS;Database={database};Integrated Security=True;TrustServerCertificate=True;ApplicationIntent=ReadOnly";
+    }
+    else
+    {
+        var config = new ConfigurationBuilder().SetBasePath(backend).AddJsonFile("appsettings.json").AddJsonFile("appsettings.Development.json", true).Build();
+        connection = config.GetConnectionString("DefaultConnection");
+    }
     var builder = WebApplication.CreateBuilder();
     builder.Logging.ClearProviders();
     builder.WebHost.UseUrls("http://127.0.0.1:0");
-    builder.Services.AddDbContext<DACNDbContext>(options => options.UseSqlServer(config.GetConnectionString("DefaultConnection")));
+    builder.Services.AddDbContext<DACNDbContext>(options => options.UseSqlServer(connection));
     builder.Services.AddControllers().AddApplicationPart(typeof(BaoCaoController).Assembly);
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddSwaggerGen(options => options.SwaggerDoc("v1", new Microsoft.OpenApi.Models.OpenApiInfo { Title = "Clinic API checks", Version = "v1" }));

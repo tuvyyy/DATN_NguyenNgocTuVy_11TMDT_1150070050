@@ -171,7 +171,7 @@ namespace DACN.Controllers
             bool requireEditable = true,
             string? action = null)
         {
-            var lk = await _db.LanKhams.FirstOrDefaultAsync(x => x.Id == idLanKham);
+            var lk = await _db.LanKhams.Include(x => x.IdHoSoNavigation).FirstOrDefaultAsync(x => x.Id == idLanKham);
             if (lk == null)
                 return (false, NotFound($"Khong tim thay lan kham {idLanKham}."), null);
 
@@ -187,31 +187,16 @@ namespace DACN.Controllers
                 var featurePermissionError = await EnsureKhamBenhPermissionAsync(actorId.Value, action);
                 if (featurePermissionError != null)
                     return (false, featurePermissionError, null);
+
+                if (lk.IdHoSo.HasValue && (!lk.IdBenhNhan.HasValue || lk.IdBenhNhan != lk.IdHoSoNavigation?.IdBenhNhan))
+                    return (false, Conflict(new { state = "PATIENT_LINK_MISMATCH", message = "Lượt khám và hồ sơ phải cùng người bệnh." }), null);
             }
 
-            if (!idBacSi.HasValue)
-                idBacSi = lk.IdBacSi;
-
-            if (!idBacSi.HasValue && requireEditable)
-                return (false, BadRequest("Khong xac dinh duoc bac si dang chi dinh DVKT."), null);
-
-            if (lk.IdBacSi == null && requireEditable && idBacSi.HasValue)
-            {
-                lk.IdBacSi = idBacSi.Value;
-                lk.UpdatedAt = DateTime.Now;
-                await _db.SaveChangesAsync();
-            }
-
-            if (lk.IdBacSi != null && idBacSi.HasValue && lk.IdBacSi != idBacSi.Value)
-            {
-                if (!requireEditable)
-                    return (true, null, lk);
-
-                if (await HasCrossDoctorEditPermission(idBacSi.Value))
-                    return (true, null, lk);
-
-                return (false, BadRequest("Lan kham dang duoc gan cho bac si khac. Vui long mo lai ho so hoac cap quyen lien khoa truoc khi thao tac DVKT."), null);
-            }
+            if (!idBacSi.HasValue) return (false, Unauthorized(), null);
+            if (lk.IdBacSi != idBacSi && !await HasCrossDoctorEditPermission(idBacSi.Value))
+                return (false, Forbid(), null);
+            if (requireEditable && !lk.IdBacSi.HasValue)
+                return (false, Conflict(new { message = "Bác sĩ cần nhận lượt trước khi chỉ định." }), null);
 
             return (true, null, lk);
         }
@@ -223,7 +208,10 @@ namespace DACN.Controllers
             if (dto.SoLuong <= 0)
                 return BadRequest("So luong phai >= 1.");
 
-            var idBacSi = TryGetBacSiId() ?? dto.IdBacSi;
+            await using var transaction = await _db.Database.BeginTransactionAsync();
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT id FROM dbo.lan_kham WITH (UPDLOCK, ROWLOCK) WHERE id = {dto.IdLanKham}");
+            var idBacSi = TryGetBacSiId();
             var check = await CheckLanKham(dto.IdLanKham, idBacSi, action: "them");
             if (!check.ok) return check.error!;
 
@@ -264,8 +252,14 @@ namespace DACN.Controllers
                 });
             }
 
+            var diagnosis=dto.ChanDoanChiDinh?.Trim();
+            if(diagnosis?.Length>512 || (FormRules.Template(dvkt)=="CT" &&
+                (string.IsNullOrWhiteSpace(diagnosis) || string.IsNullOrWhiteSpace(dto.GhiChu) || TryGetBacSiId()==null)))
+                return BadRequest(new {message="Cần bác sĩ chỉ định, chẩn đoán (tối đa 512 ký tự) và yêu cầu kiểm tra CT."});
             var cd = new ChiDinhDvkt
             {
+                BacSiChiDinhId=TryGetBacSiId(),
+                ChanDoanChiDinh=diagnosis,
                 IdLanKham = dto.IdLanKham,
                 IdDvkt = (int)dto.IdDVKT,
                 SoLuong = dto.SoLuong,
@@ -327,6 +321,7 @@ namespace DACN.Controllers
                     HoaDonId = hoaDonCls.Id
                 });
 
+            await transaction.CommitAsync();
             return Ok(new
             {
                 success = true,
@@ -379,7 +374,10 @@ namespace DACN.Controllers
 
             var start = DateTime.Today;
             var end = start.AddDays(1);
-            var episodeOrders = await LoadClinicalOrders(_db.ChiDinhDvkts.Where(x =>
+            var crossDoctor = await HasCrossDoctorEditPermission(idBacSi!.Value);
+            var episodeOrders = await LoadClinicalOrders(_db.ChiDinhDvkts
+                .Where(x => crossDoctor || x.IdLanKhamNavigation.IdBacSi == idBacSi)
+                .Where(x =>
                 x.IdLanKham == idLanKham ||
                 (lk.IdHoSo.HasValue && x.IdLanKhamNavigation.IdHoSo == lk.IdHoSo) ||
                 (lk.IdBenhNhan.HasValue &&
@@ -411,11 +409,8 @@ namespace DACN.Controllers
             var check = await CheckLanKham(cd.IdLanKham, idBacSi, requireEditable: false, action: "sua");
             if (!check.ok) return check.error!;
 
-            var hasResult = cd.DvktKetQuas.Any() ||
-                            cd.TrangThai == DvktTrangThai.Done ||
-                            cd.TrangThai == DvktTrangThai.Sent ||
-                            cd.TrangThai == DvktTrangThai.Paid ||
-                            cd.HoanThanhLuc.HasValue;
+            var hasResult = cd.TrangThai == DvktTrangThai.Sent && cd.DvktKetQuas.Any(q =>
+                q.TrangThai == "sent" && (q.MauKetQua != "CT" || q.XacNhanLuc != null));
 
             if (!hasResult)
                 return BadRequest("Chi dinh chua co ket qua de xac nhan da doc.");
@@ -521,6 +516,7 @@ namespace DACN.Controllers
         [Authorize]
         public async Task<IActionResult> Cancel(long id)
         {
+            await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
             var cd = await _db.ChiDinhDvkts
                 .Include(x => x.IdLanKhamNavigation)
                 .Include(x => x.DvktKetQuas)
@@ -567,6 +563,11 @@ namespace DACN.Controllers
                     foreach (var detail in details)
                         hoaDon.ChiTietHoaDons.Remove(detail);
                     RecalculateInvoice(hoaDon);
+                    if (hoaDon.ChiTietHoaDons.Count == 0)
+                    {
+                        hoaDon.TrangThai = "HUY";
+                        hoaDon.TongTien = 0m;
+                    }
                 }
             }
 
@@ -579,7 +580,8 @@ namespace DACN.Controllers
                 "Bac si huy chi dinh DVKT.",
                 beforeAudit,
                 new { cd.Id, cd.IdLanKham, cd.IdDvkt, cd.TrangThai });
-            return Ok("Da huy chi dinh.");
+            await tx.CommitAsync();
+            return Ok("Đã hủy chỉ định.");
         }
 
         [HttpGet("full")]
@@ -603,7 +605,7 @@ namespace DACN.Controllers
                     .FirstOrDefault();
 
                 var phongs = d.DvktPhongs
-                    .Where(p => p.IdPhongNavigation != null)
+                    .Where(p => p.IdPhongNavigation != null && p.IdPhongNavigation.HoatDong != false)
                     .Select(p => new
                     {
                         idPhong = p.IdPhongNavigation!.Id,
@@ -682,16 +684,15 @@ namespace DACN.Controllers
 
                 var paid = details.Any(x => IsPaidInvoice(x.IdHoaDonNavigation));
                 var openInvoice = details.Any(x => IsOpenInvoice(x.IdHoaDonNavigation));
-                var hasResult = latestResult != null ||
-                                order.TrangThai == DvktTrangThai.Done ||
-                                order.TrangThai == DvktTrangThai.Sent ||
-                                order.TrangThai == DvktTrangThai.Paid ||
-                                order.HoanThanhLuc.HasValue;
+                var hasResult = latestResult != null;
+                var sent = order.TrangThai == DvktTrangThai.Sent && latestResult?.TrangThai == "sent" &&
+                    (FormRules.Template(order.IdDvktNavigation) != "CT" ||
+                     (latestResult.MauKetQua == "CT" && latestResult.XacNhanLuc.HasValue && latestResult.BacSiDocId.HasValue));
 
                 var statusLabel = DvktDisplayStatus(order, latestResult);
                 var firstRoom = order.IdDvktNavigation.DvktPhongs
                     .Select(x => x.IdPhongNavigation)
-                    .FirstOrDefault(x => x != null);
+                    .FirstOrDefault(x => x != null && x.HoatDong != false);
 
                 return (object)new
                 {
@@ -704,6 +705,7 @@ namespace DACN.Controllers
                     tenDvkt = order.IdDvktNavigation.TenDvkt,
                     nhom = order.IdDvktNavigation.IdNhomNavigation?.TenNhom,
                     loaiKetQua = ClassifyClinicalResultType(order.IdDvktNavigation),
+                    ctConfirmed=latestResult?.XacNhanLuc!=null && latestResult.MauKetQua=="CT" && latestResult.TrangThai=="sent",
                     phongChiDinh = order.IdLanKhamNavigation.IdPhongNavigation?.TenPhong,
                     phongThucHien = firstRoom?.TenPhong,
                     tang = firstRoom?.Tang,
@@ -726,7 +728,7 @@ namespace DACN.Controllers
                     bacSiDocKetQuaLuc = order.BacSiDocKetQuaLuc,
                     canEdit = order.TrangThai == DvktTrangThai.Pending && !paid && !hasResult,
                     canDelete = order.TrangThai == DvktTrangThai.Pending && !paid && !hasResult,
-                    canMarkRead = hasResult && !order.BacSiDaDocKetQua,
+                    canMarkRead = sent && !order.BacSiDaDocKetQua,
                     source = currentLanKhamId.HasValue && order.IdLanKham != currentLanKhamId.Value ? "summary" : "current"
                 };
             }).ToList();
@@ -739,10 +741,15 @@ namespace DACN.Controllers
 
             if (status is "CANCELED" or "CANCELLED" or "DA_HUY" or "HUY")
                 return "Đã hủy";
-            if (status is "SENT" || resultStatus is "SENT" or "APPROVED" or "DA_GUI")
+            if (status == "SENT" && resultStatus == "SENT")
                 return "Đã gửi";
-            if (latestResult != null || status is "DONE" or "PAID" or "DA_HOAN_THANH" or "DA_THANH_TOAN")
-                return "Đã có kết quả";
+            if (resultStatus == "APPROVED")
+                return latestResult?.MauKetQua == "CT" && latestResult.XacNhanLuc == null
+                    ? "Chờ bác sĩ xác nhận CT" : "Đã duyệt, chờ gửi";
+            if (latestResult != null || status is "DONE" or "DA_HOAN_THANH")
+                return "Chờ duyệt và gửi";
+            if (status is "PAID" or "DA_THANH_TOAN")
+                return "Đã thanh toán";
             if (status is "PROCESSING" or "DANG_THUC_HIEN")
                 return "Đang thực hiện";
             if (order.NhanLuc.HasValue)
@@ -751,19 +758,9 @@ namespace DACN.Controllers
             return "Chờ thực hiện";
         }
 
-        private static string ClassifyClinicalResultType(Dvkt dvkt)
-        {
-            var text = $"{dvkt.MaDvkt} {dvkt.TenDvkt} {dvkt.IdNhomNavigation?.TenNhom}".ToUpperInvariant();
-            if (text.Contains("CDHA") || text.Contains("SIÊU ÂM") || text.Contains("SIEU AM") || text.Contains("MRI") || text.Contains("CT "))
-                return "CĐHA";
-            if (text.Contains("TDCN") || text.Contains("ĐIỆN TIM") || text.Contains("DIEN TIM") || text.Contains("ECG"))
-                return "TDCN";
-            if (text.Contains("NỘI SOI") || text.Contains("NOI SOI"))
-                return "Nội soi";
-            if (text.Contains("SINH THIẾT") || text.Contains("SINH THIET"))
-                return "Sinh thiết";
-            return "Xét nghiệm";
-        }
+        private static string ClassifyClinicalResultType(Dvkt dvkt)=>FormRules.Template(dvkt) switch {
+            "CT"=>"CT","XN"=>"Xét nghiệm","CDHA"=>"Chẩn đoán hình ảnh",_=>"Chưa cấu hình mẫu"
+        };
 
         private static bool IsVisitLocked(string? status)
         {

@@ -16,11 +16,7 @@ public partial class BaoCaoController : ControllerBase
 
     private static readonly ReportDefinition[] Definitions =
     {
-        new("reception", "Báo cáo tiếp đón", "TIEP_DON"),
-        new("cashier", "Báo cáo thu ngân", "THU_NGAN"),
-        new("doctor", "Báo cáo bác sĩ", "BAC_SI"),
-        new("lab", "Báo cáo cận lâm sàng", "KY_THUAT_VIEN"),
-        new("admin-summary", "Báo cáo tổng hợp quản trị", "ADMIN"),
+        new("doctor-department", "Báo cáo bác sĩ theo khoa", "BAC_SI"),
         new("visit-analytics", "Phân tích và dự báo lượt khám", "ADMIN")
     };
 
@@ -375,14 +371,8 @@ public partial class BaoCaoController : ControllerBase
     {
         if (IsAdmin(roles)) return Definitions.ToList();
         var allowed = new List<ReportDefinition>();
-        if (roles.Contains("TIEP_DON") || roles.Any(x => x.StartsWith("TIEP_DON_PRESET", StringComparison.OrdinalIgnoreCase)))
-            allowed.Add(Definitions.First(x => x.Type == "reception"));
-        if (roles.Contains("THU_NGAN"))
-            allowed.Add(Definitions.First(x => x.Type == "cashier"));
-        if (roles.Contains("BAC_SI"))
-            allowed.Add(Definitions.First(x => x.Type == "doctor"));
-        if (roles.Contains("KY_THUAT_VIEN") || roles.Contains("KTV") || roles.Contains("CAN_LAM_SANG"))
-            allowed.Add(Definitions.First(x => x.Type == "lab"));
+        if (roles.Overlaps(Clinic.Api.Services.DoctorReportService.DoctorRoles))
+            allowed.Add(Definitions.First(x => x.Type == "doctor-department"));
         return allowed;
     }
 

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { toast } from "react-toastify";
 import {
   AlertCircle,
   Ban,
@@ -14,6 +15,7 @@ import {
   Move,
   RefreshCcw,
   Search,
+  Shuffle,
 } from "lucide-react";
 import MainLayout from "../layouts/MainLayout";
 import { usePermission } from "../hooks/UsePermission";
@@ -34,9 +36,9 @@ import {
 import AnimatedSelect from "../components/ui/AnimatedSelect";
 import { hasMojibake, matchBestOption, normalizeVietnameseText, toLooseKey } from "../utils/textCodec";
 import { formatAppointmentDate, formatAppointmentTime } from "../utils/appointmentTime";
+import "./TiepDon.css";
 
 const PAYMENT_SELF_PAY = "Tự phí";
-const PAYMENT_INSURANCE = "Bảo hiểm";
 
 const EMPTY_FORM = {
   ma_bn: "",
@@ -74,11 +76,6 @@ const EMPTY_FORM = {
   ly_do_chuyen_khu: "",
   quay_tiep_don: "Quầy tự chọn",
   stt_tiep_don: "",
-  so_the_bhyt: "",
-  han_bhyt: "",
-  noi_dang_ky_kcb: "",
-  tuyen_kham: "",
-  giay_chuyen_tuyen: "",
   nguoi_lien_he_khan_cap: "",
   sdt_lien_he_khan_cap: "",
   quan_he_lien_he_khan_cap: "",
@@ -105,10 +102,52 @@ const EMPTY_VITAL = {
   mucDoDau: "",
 };
 
+const DEMO_PATIENT_NAMES = [
+  { name: "Nguyễn Minh Anh", gender: "Nữ" },
+  { name: "Trần Ngọc Mai", gender: "Nữ" },
+  { name: "Lê Hoài Phương", gender: "Nữ" },
+  { name: "Phạm Minh Khang", gender: "Nam" },
+  { name: "Võ Quốc Bảo", gender: "Nam" },
+  { name: "Đặng Đức Huy", gender: "Nam" },
+];
+const DEMO_VISIT_REASONS = ["Đau đầu nhẹ", "Ho nhẹ vài ngày", "Khám sức khỏe định kỳ", "Mỏi vai gáy"];
+
+function createDemoIntake() {
+  const randomInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
+  const patient = DEMO_PATIENT_NAMES[randomInt(0, DEMO_PATIENT_NAMES.length - 1)];
+  const digits = String(randomInt(0, 9999999)).padStart(7, "0");
+  const year = new Date().getFullYear() - randomInt(20, 55);
+  const month = String(randomInt(1, 12)).padStart(2, "0");
+  const day = String(randomInt(1, 28)).padStart(2, "0");
+
+  return {
+    patient: {
+      ho_ten: `Mẫu - ${patient.name}`,
+      gioi_tinh: patient.gender,
+      ngay_sinh: `${year}-${month}-${day}`,
+      cccd: `00000${digits}`,
+      so_dien_thoai: `030${digits}`,
+      email: `benhnhan.${digits}@example.invalid`,
+      ly_do_kham: DEMO_VISIT_REASONS[randomInt(0, DEMO_VISIT_REASONS.length - 1)],
+      ghi_chu_tiep_don: "Bệnh nhân mẫu dùng để trình diễn.",
+    },
+    vital: {
+      nhietDo: (randomInt(364, 373) / 10).toFixed(1),
+      nhipTim: String(randomInt(68, 86)),
+      spo2: String(randomInt(97, 100)),
+      huyetApTamThu: String(randomInt(110, 125)),
+      huyetApTamTruong: String(randomInt(70, 82)),
+      nhipTho: String(randomInt(15, 19)),
+      chieuCao: String(randomInt(155, 177)),
+      canNang: String(randomInt(52, 74)),
+    },
+  };
+}
+
 const STATUS_META = {
   MOI_TAO: { label: "Mới tạo", className: "bg-sky-100 text-sky-700" },
   DA_TIEP_DON: { label: "Đã tiếp đón", className: "bg-cyan-100 text-cyan-700" },
-  CHO_DICH_VU: { label: "Chờ dịch vụ", className: "bg-indigo-100 text-indigo-700" },
+  CHO_DICH_VU: { label: "Chờ chọn phòng", className: "bg-indigo-100 text-indigo-700" },
   DICH_VU_NHAP: { label: "Dịch vụ nháp", className: "bg-blue-100 text-blue-700" },
   CHO_THANH_TOAN: { label: "Chờ thanh toán", className: "bg-violet-100 text-violet-700" },
   DA_THANH_TOAN: { label: "Đã thanh toán", className: "bg-emerald-100 text-emerald-700" },
@@ -159,6 +198,7 @@ const TIMELINE_ACTION_LABELS = {
   AREA_TRANSFER_CANCELLED: "Hủy yêu cầu chuyển khu",
   CROSS_AREA_RECEIVED: "Nhận chuyển khu liên viện",
   SERVICE_ORDER_DRAFT_SAVED: "Lưu chỉ định",
+  QUEUE_ROOM_ASSIGNED: "Chuyển vào phòng khám",
   SERVICE_ORDER_CONFIRMED: "Xác nhận chỉ định dịch vụ",
   QUEUE_TICKETS_CREATED: "Cấp số thứ tự khám",
   QUEUE_ROOM_CHANGED: "Đổi phòng khám/hàng đợi",
@@ -181,7 +221,7 @@ const getTimelineNote = (log) => {
 const DEFAULT_NGUON_OPTIONS = ["Trực tiếp", "Đặt lịch", "Tái khám", "Chuyển tuyến", "Cấp cứu", "Khám đoàn", "Doanh nghiệp"];
 const DEFAULT_LOAI_KHAM_OPTIONS = ["Khám mới", "Tái khám", "Cấp cứu", "Khám dịch vụ", "Khám tổng quát", "Khám theo gói", "Khám doanh nghiệp"];
 const DEFAULT_UU_TIEN_OPTIONS = ["Thường", "Ưu tiên", "Cấp cứu", "Hẹn trước", "VIP"];
-const DEFAULT_THANH_TOAN_OPTIONS = [PAYMENT_SELF_PAY, PAYMENT_INSURANCE, "Dịch vụ yêu cầu", "Công ty chi trả", "Miễn giảm"];
+const DEFAULT_THANH_TOAN_OPTIONS = [PAYMENT_SELF_PAY, "Dịch vụ yêu cầu", "Công ty chi trả", "Miễn giảm"];
 const DEFAULT_CANCEL_REASONS = [
   { code: "BENH_NHAN_KHONG_TIEP_TUC", label: "Bệnh nhân không tiếp tục khám" },
   { code: "NHAP_NHAM_THONG_TIN", label: "Nhập nhầm thông tin" },
@@ -314,9 +354,8 @@ const toCanonicalLoaiKham = (value) =>
 const toCanonicalUuTien = (value) =>
   toCanonicalOption(value, DEFAULT_UU_TIEN_OPTIONS, DEFAULT_UU_TIEN_OPTIONS[0]);
 const toCanonicalThanhToan = (value) =>
-  toCanonicalOption(value, DEFAULT_THANH_TOAN_OPTIONS, DEFAULT_THANH_TOAN_OPTIONS[0]);
+  DEFAULT_THANH_TOAN_OPTIONS.find((option) => sameLoose(option, value)) || "";
 const isNguonDatLich = (value) => sameLoose(value, "Đặt lịch");
-const isThanhToanBaoHiem = (value) => sameLoose(value, PAYMENT_INSURANCE);
 const isMucUuTien = (value) => sameLoose(value, "Ưu tiên");
 const isMucCapCuu = (value) => sameLoose(value, "Cấp cứu");
 
@@ -429,39 +468,6 @@ const validate = (form, vital) => {
   if (isNguonDatLich(form.nguon_tiep_nhan) && !normalize(form.ma_lich_hen)) {
     errors.ma_lich_hen = "Nguồn đặt lịch cần nhập mã lịch hẹn.";
   }
-  if (isThanhToanBaoHiem(form.doi_tuong_thanh_toan)) {
-    if (!normalize(form.so_the_bhyt)) {
-      errors.so_the_bhyt = "Người bệnh BHYT cần nhập số thẻ BHYT.";
-    }
-
-    if (!normalize(form.han_bhyt)) {
-      errors.han_bhyt = "Người bệnh BHYT cần nhập ngày hết hạn thẻ.";
-    } else {
-      const expiry = new Date(form.han_bhyt);
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      if (Number.isNaN(expiry.getTime())) {
-        errors.han_bhyt = "Ngày hết hạn BHYT không hợp lệ.";
-      } else if (expiry < today) {
-        errors.han_bhyt = "Thẻ BHYT đã hết hạn.";
-      }
-    }
-
-    if (!normalize(form.noi_dang_ky_kcb)) {
-      errors.noi_dang_ky_kcb = "Người bệnh BHYT cần nhập nơi đăng ký KCB.";
-    }
-    if (!normalize(form.tuyen_kham)) {
-      errors.tuyen_kham = "Người bệnh BHYT cần nhập tuyến khám.";
-    }
-    if (
-      ["chuyen tuyen", "trai tuyen"].includes(toLooseKey(form.tuyen_kham)) ||
-      toLooseKey(form.nguon_tiep_nhan) === "chuyen tuyen"
-    ) {
-      if (!normalize(form.giay_chuyen_tuyen)) {
-        errors.giay_chuyen_tuyen = "Chuyển tuyến/trái tuyến cần nhập giấy chuyển tuyến.";
-      }
-    }
-  }
 
   const age = calcAge(form.ngay_sinh);
   if (typeof age === "number" && age < 16) {
@@ -524,7 +530,7 @@ const validate = (form, vital) => {
   return errors;
 };
 
-const toEncounterPayload = (form, vital, patientId, moveToService, selectedEncounterId, idempotencyKey) => {
+const toEncounterPayload = (form, vital, patientId, selectedEncounterId, idempotencyKey) => {
   const dangerSymptoms = normalize(vital.trieuChungNguyHiem)
     .split(",")
     .map((x) => normalize(x))
@@ -534,7 +540,6 @@ const toEncounterPayload = (form, vital, patientId, moveToService, selectedEncou
     idHoSo: selectedEncounterId ? Number(selectedEncounterId) : null,
     idBenhNhan: patientId,
     idNguoiTao: 0,
-    chuyenSangDangKyDichVu: moveToService,
     idempotencyKey,
     thongTinTiepDon: {
       nguonTiepNhan: normalize(form.nguon_tiep_nhan) || null,
@@ -555,11 +560,6 @@ const toEncounterPayload = (form, vital, patientId, moveToService, selectedEncou
       maQuayTiepDon: normalize(form.ma_quay_tiep_don) || null,
       tenQuayTiepDon: normalize(form.ten_quay_tiep_don) || null,
       lyDoChuyenKhu: normalize(form.ly_do_chuyen_khu) || null,
-      insuranceSoThe: normalize(form.so_the_bhyt) || null,
-      insuranceNgayHetHan: normalize(form.han_bhyt) || null,
-      insuranceNoiDangKyKcb: normalize(form.noi_dang_ky_kcb) || null,
-      insuranceTuyenKham: normalize(form.tuyen_kham) || null,
-      insuranceGiayChuyenTuyen: normalize(form.giay_chuyen_tuyen) || null,
       tinhTrangDiUngThuoc: normalize(vital.diUngThuoc) || null,
       benhNen: normalize(vital.benhNen) || null,
       tinhTrangMangThai: normalize(vital.tinhTrangMangThai) || null,
@@ -626,7 +626,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
   const [records, setRecords] = useState([]);
 
   const [listLoading, setListLoading] = useState(true);
-  const [savingMode, setSavingMode] = useState("");
+  const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
 
   const [notice, setNotice] = useState({ type: "", text: "" });
@@ -642,7 +642,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
     ghiChu: "",
     errors: {},
   });
-  const [confirmClearModal, setConfirmClearModal] = useState(false);
+  const [formResetAction, setFormResetAction] = useState("");
   const [warningModal, setWarningModal] = useState({ open: false, title: "", message: "" });
   const [timelineModal, setTimelineModal] = useState({
     open: false,
@@ -699,7 +699,8 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
           nguonTiepNhan: sanitizeDictionaryArray(data.nguonTiepNhan, DEFAULT_NGUON_OPTIONS),
           loaiKham: sanitizeDictionaryArray(data.loaiKham, DEFAULT_LOAI_KHAM_OPTIONS),
           mucUuTien: sanitizeDictionaryArray(data.mucUuTien, DEFAULT_UU_TIEN_OPTIONS),
-          doiTuongThanhToan: sanitizeDictionaryArray(data.doiTuongThanhToan, DEFAULT_THANH_TOAN_OPTIONS),
+          doiTuongThanhToan: sanitizeDictionaryArray(data.doiTuongThanhToan, DEFAULT_THANH_TOAN_OPTIONS)
+            .filter((item) => DEFAULT_THANH_TOAN_OPTIONS.includes(item)),
           lyDoHuy: Array.isArray(data.lyDoHuy) && data.lyDoHuy.length > 0 ? data.lyDoHuy : DEFAULT_CANCEL_REASONS,
         });
       }
@@ -849,7 +850,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
       quayTiepDon: current.quayTiepDon || prev?.quayTiepDon || null,
       canEditEncounter: current.canEditEncounter !== false,
       canCancel: current.canCancel !== false,
-      canSelectService: current.canSelectService !== false,
+      canAssignRoom: current.canAssignRoom !== false,
     }));
   }, [records, selectedEncounter?.id]);
 
@@ -925,7 +926,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
           isActive: todayRecord.isActive === true || isActiveEncounterStatus(todayRecord.trangThai),
           canEditEncounter: true,
           canCancel: true,
-          canSelectService: true,
+          canAssignRoom: true,
         });
 
         if (selectedEncounter?.id) return;
@@ -1090,43 +1091,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
       return;
     }
 
-    if (name === "doi_tuong_thanh_toan") {
-      setForm((prev) => ({
-        ...prev,
-        [name]: value,
-        so_the_bhyt: isThanhToanBaoHiem(value) ? prev.so_the_bhyt : "",
-        han_bhyt: isThanhToanBaoHiem(value) ? prev.han_bhyt : "",
-        noi_dang_ky_kcb: isThanhToanBaoHiem(value) ? prev.noi_dang_ky_kcb : "",
-        tuyen_kham: isThanhToanBaoHiem(value) ? prev.tuyen_kham : "",
-        giay_chuyen_tuyen: isThanhToanBaoHiem(value) ? prev.giay_chuyen_tuyen : "",
-      }));
-      setErrors((prev) => ({ ...prev, [name]: "", so_the_bhyt: "", han_bhyt: "" }));
-      return;
-    }
-
     setFormField(name, value);
-  };
-
-  const handleInsuranceModeChange = (enabled) => {
-    const value = enabled ? PAYMENT_INSURANCE : PAYMENT_SELF_PAY;
-    setForm((prev) => ({
-      ...prev,
-      doi_tuong_thanh_toan: value,
-      so_the_bhyt: enabled ? prev.so_the_bhyt : "",
-      han_bhyt: enabled ? prev.han_bhyt : "",
-      noi_dang_ky_kcb: enabled ? prev.noi_dang_ky_kcb : "",
-      tuyen_kham: enabled ? prev.tuyen_kham : "",
-      giay_chuyen_tuyen: enabled ? prev.giay_chuyen_tuyen : "",
-    }));
-    setErrors((prev) => ({
-      ...prev,
-      doi_tuong_thanh_toan: "",
-      so_the_bhyt: "",
-      han_bhyt: "",
-      noi_dang_ky_kcb: "",
-      tuyen_kham: "",
-      giay_chuyen_tuyen: "",
-    }));
   };
 
   const handleVitalChange = (e) => {
@@ -1159,7 +1124,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
         isOtherArea: record?.isOtherArea === true,
         canEditEncounter: record?.canEditEncounter !== false,
         canCancel: record?.canCancel !== false,
-        canSelectService: record?.canSelectService !== false,
+        canAssignRoom: record?.canAssignRoom !== false,
       } : null);
       setForm((prev) => ({
         ...prev,
@@ -1260,15 +1225,19 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
     return () => { ignore = true; };
   }, [viewTarget, encounterTarget, appointmentTarget, canView, canAdd, permLoading, applyEncounterToForm, navigate]);
 
-  const resetForm = () => {
+  const getEmptyFormForCurrentCounter = () => {
     const currentArea = receptionAreas.find((area) => String(area.id) === String(form.id_khu_tiep_don))
       || receptionAreas.find((area) => area.isDefault)
       || receptionAreas[0]
       || null;
     const currentCounter = (currentArea?.counters || []).find((counter) => String(counter.id) === String(form.id_quay_tiep_don))
       || getDefaultCounter(currentArea, {});
-    setForm({ ...EMPTY_FORM, ...buildAreaFormPatch(currentArea, currentCounter) });
-    setVital(EMPTY_VITAL);
+    return { ...EMPTY_FORM, ...buildAreaFormPatch(currentArea, currentCounter) };
+  };
+
+  const resetForm = (demoIntake = null) => {
+    setForm({ ...getEmptyFormForCurrentCounter(), ...demoIntake?.patient });
+    setVital(demoIntake ? { ...EMPTY_VITAL, ...demoIntake.vital } : EMPTY_VITAL);
     setSelectedEncounter(null);
     setLinkedAppointment(null);
     setTargetLoad({ key: "", error: "" });
@@ -1278,26 +1247,29 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
     setWardSuggestError("");
     setErrors({});
     setNotice({ type: "", text: "" });
+    if (demoIntake) {
+      toast.success("Đã điền bệnh nhân mẫu. Bấm Lưu tiếp đón & chọn phòng khám để tiếp tục.", {
+        containerId: "app-global",
+        position: "bottom-right",
+        toastId: "reception-demo-filled",
+      });
+    }
     if (viewTarget) navigate("/tiep-don/nhap", { replace: true });
   };
 
-  const handleClearForm = () => {
-    const currentArea = receptionAreas.find((area) => String(area.id) === String(form.id_khu_tiep_don))
-      || receptionAreas.find((area) => area.isDefault)
-      || receptionAreas[0]
-      || null;
-    const currentCounter = (currentArea?.counters || []).find((counter) => String(counter.id) === String(form.id_quay_tiep_don))
-      || getDefaultCounter(currentArea, {});
-    const emptyWithArea = { ...EMPTY_FORM, ...buildAreaFormPatch(currentArea, currentCounter) };
-    const hasDirty = JSON.stringify(form) !== JSON.stringify(emptyWithArea) || JSON.stringify(vital) !== JSON.stringify(EMPTY_VITAL);
-    if (!hasDirty) {
-      resetForm();
+  const canFillDemo = canAdd && !viewTarget && !selectedEncounter && !linkedAppointment && !saving;
+  const handleFormReset = (action) => {
+    if (action === "demo" && !canFillDemo) return;
+    const hasDirty = JSON.stringify(form) !== JSON.stringify(getEmptyFormForCurrentCounter()) || JSON.stringify(vital) !== JSON.stringify(EMPTY_VITAL);
+    if (hasDirty) {
+      setFormResetAction(action);
       return;
     }
-    setConfirmClearModal(true);
+    resetForm(action === "demo" ? createDemoIntake() : null);
   };
 
-  const saveFlow = async (moveToService) => {
+  const saveFlow = async () => {
+    if (saving) return;
     if (!canSave) {
       setNotice({ type: "error", text: "Bạn không có quyền lưu tiếp đón." });
       return;
@@ -1358,9 +1330,8 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
       return;
     }
 
-    const mode = moveToService ? "move-service" : "save-only";
-    const requestId = generateIdempotencyKey(`reception-${mode}`);
-    setSavingMode(mode);
+    const requestId = generateIdempotencyKey("reception-move-room");
+    setSaving(true);
     setNotice({ type: "", text: "" });
 
     const patientPayload = {
@@ -1391,20 +1362,20 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
 
     const patientRes = await upsertPatientV2(patientPayload);
     if (!patientRes) {
-      setSavingMode("");
+      setSaving(false);
       setNotice({ type: "error", text: "Không kết nối được API bệnh nhân." });
       return;
     }
     if (patientRes.status >= 400) {
       const message = typeof patientRes.data === "string" ? patientRes.data : patientRes.data?.message || "Không lưu được bệnh nhân.";
-      setSavingMode("");
+      setSaving(false);
       setNotice({ type: "error", text: message });
       return;
     }
 
     const patient = patientRes.data?.patient;
     if (!patient?.id) {
-      setSavingMode("");
+      setSaving(false);
       setNotice({ type: "error", text: "Không nhận được mã bệnh nhân từ hệ thống." });
       return;
     }
@@ -1413,12 +1384,11 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
       form,
       vital,
       Number(patient.id),
-      moveToService,
       selectedEncounter?.id || null,
       `${requestId}-encounter`
     );
     const encounterRes = await saveEncounterV2(encounterPayload);
-    setSavingMode("");
+    setSaving(false);
 
     if (!encounterRes) {
       setNotice({ type: "error", text: "Không kết nối được API tạo hồ sơ tiếp đón." });
@@ -1431,8 +1401,13 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
         ? encounterRes.data
         : encounterRes.data?.message || "Không tạo được hồ sơ tiếp đón.";
 
+      if (state === "ENCOUNTER_CREATE_BUSY") {
+        setWarningModal({ open: true, title: "Đang tạo hồ sơ tiếp đón", message });
+        return;
+      }
+
       const conflictEncounter = encounterRes.data?.encounter;
-      if (conflictEncounter?.id) {
+      if (conflictEncounter?.id && state !== "NEED_ADDITIONAL_VISIT_REASON") {
         setSelectedEncounter({
           id: conflictEncounter.id,
           maHs: conflictEncounter.maHs || "",
@@ -1443,7 +1418,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
           isOtherArea: state === "ACTIVE_ENCOUNTER_IN_OTHER_AREA",
           canEditEncounter: true,
           canCancel: true,
-          canSelectService: true,
+          canAssignRoom: true,
         });
       }
 
@@ -1453,7 +1428,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
           ly_do_chuyen_khu: "Cần nhập lý do chuyển/nhận hồ sơ sang khu hiện tại.",
         }));
         setNotice({ type: "warning", text: message });
-      } else if (state === "ACTIVE_ENCOUNTER_EXISTS" || state === "ACTIVE_ENCOUNTER_IN_OTHER_AREA" || state === "NEED_ADDITIONAL_VISIT_REASON") {
+      } else if (state === "ACTIVE_ENCOUNTER_EXISTS" || state === "ACTIVE_ENCOUNTER_IN_OTHER_AREA" || state === "NEED_ADDITIONAL_VISIT_REASON" || state === "ADDITIONAL_VISIT_DISABLED") {
         setWarningModal({
           open: true,
           title: "Không thể tạo hồ sơ mới",
@@ -1476,7 +1451,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
         isOtherArea: false,
         canEditEncounter: true,
         canCancel: true,
-        canSelectService: true,
+        canAssignRoom: true,
       }));
     }
     setNotice({
@@ -1484,31 +1459,11 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
       text: appointmentTarget ? "Đã check-in và lưu lượt khám." : encounterRes.data?.message || "Lưu tiếp đón thành công.",
     });
 
-    if (!moveToService && appointmentTarget && encounter?.id) {
-      navigate(`/tiep-don/nhap?encounterId=${encounter.id}`, { replace: true });
+    if (encounter?.id) {
+      navigate(`/tiep-don/chon-phong?encounterId=${encounter.id}`);
+      return;
     }
     await loadList();
-
-    if (moveToService && encounter?.id) {
-      navigate("/tiep-don/chi-dinh", {
-        state: {
-          patient: {
-            idBenhNhan: Number(patient.id),
-            idHoSo: Number(encounter.id),
-            maBn: patient.maBn || "",
-            maHs: encounter.maHs || "",
-            hoTen: patient.hoTen || "",
-            gioiTinh: patient.gioiTinh || "",
-            ngaySinh: patient.ngaySinh || "",
-            soDienThoai: patient.soDienThoai || "",
-            mucUuTien: form.muc_uu_tien,
-            trangThaiHoSo: encounter.trangThai || "",
-            khuTiepDon: encounter.khuTiepDon || selectedEncounter?.khuTiepDon || null,
-            quayTiepDon: encounter.quayTiepDon || selectedEncounter?.quayTiepDon || null,
-          },
-        },
-      });
-    }
   };
 
   const handleOpenTimeline = async (record) => {
@@ -1641,41 +1596,28 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
       const key = (e.key || "").toUpperCase();
       if (!key.startsWith("F")) return;
 
-      if (key === "F1") {
+      if (key === "F1" || key === "F4") {
         e.preventDefault();
-        if (savingMode === "") {
-          const saveBtn = document.getElementById("btn-save-reception");
-          saveBtn?.click();
-        }
+        document.getElementById("btn-save-reception")?.click();
       } else if (key === "F2") {
         e.preventDefault();
         focusByName("cccd");
-      } else if (key === "F4") {
-        e.preventDefault();
-        if (savingMode === "") {
-          const saveBtn = document.getElementById("btn-save-reception");
-          saveBtn?.click();
-        }
       } else if (key === "F6") {
         e.preventDefault();
         focusByName("ho_ten");
-      } else if (key === "F7") {
-        e.preventDefault();
-        if (!isThanhToanBaoHiem(form.doi_tuong_thanh_toan)) {
-          setFormField("doi_tuong_thanh_toan", PAYMENT_INSURANCE);
-          setTimeout(() => focusByName("so_the_bhyt"), 0);
-        } else {
-          focusByName("so_the_bhyt");
-        }
       } else if (key === "F8") {
         e.preventDefault();
-        focusByName("nguoi_lien_he_khan_cap");
+        setExtraInfoCollapsed(false);
+        window.requestAnimationFrame(() => focusByName("nguoi_lien_he_khan_cap"));
+      } else if (key === "F9") {
+        e.preventDefault();
+        focusByName("nhietDo");
       }
     };
 
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [form.doi_tuong_thanh_toan, savingMode, showFormPanel]);
+  }, [showFormPanel]);
 
   if (permLoading) {
     return <div className="p-8 text-center text-sm text-slate-500">Đang kiểm tra quyền truy cập...</div>;
@@ -1701,7 +1643,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
   return (
     <MainLayout>
       <div
-        className={`h-[calc(100vh-90px)] w-full bg-gradient-to-b from-sky-50 via-white to-cyan-50 p-3 ${
+        className={`h-full w-full bg-gradient-to-b from-sky-50 via-white to-cyan-50 p-3 ${
           compactForm ? "overflow-hidden" : "overflow-y-auto"
         }`}
       >
@@ -1712,7 +1654,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
           )}
 
           <div
-            className={`grid min-h-0 grid-cols-1 gap-3 ${
+            className={`grid min-h-0 grid-cols-1 gap-3 ${compactForm ? "flex-1 grid-rows-1" : ""} ${
               showListPanel && showFormPanel ? "xl:grid-cols-5" : "xl:grid-cols-1"
             }`}
           >
@@ -1839,26 +1781,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                         canDelete={canDelete}
                         onPrefill={() => applyEncounterToForm(record, true)}
                         onTimeline={() => handleOpenTimeline(record)}
-                        onSelectService={() => {
-                          navigate("/tiep-don/chi-dinh", {
-                            state: {
-                              patient: {
-                                idBenhNhan: record?.benhNhan?.idBenhNhan,
-                                idHoSo: record?.id,
-                                maBn: record?.benhNhan?.maBn,
-                                maHs: record?.maHs,
-                                hoTen: normalizeVietnameseText(record?.benhNhan?.hoTen),
-                                gioiTinh: normalizeVietnameseText(record?.benhNhan?.gioiTinh),
-                                ngaySinh: record?.benhNhan?.ngaySinh,
-                                soDienThoai: record?.benhNhan?.soDienThoai,
-                                mucUuTien: toCanonicalUuTien(record?.mucUuTien),
-                                trangThaiHoSo: record?.trangThai,
-                                khuTiepDon: record?.khuTiepDon || null,
-                                quayTiepDon: record?.quayTiepDon || null,
-                              },
-                            },
-                          });
-                        }}
+                        onSelectRoom={() => navigate(`/tiep-don/chon-phong?encounterId=${record.id}`)}
                         onCancel={() =>
                           setCancelModal({
                             open: true,
@@ -1915,13 +1838,14 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
             )}
 
             {showFormPanel && (
-            <section className={`w-full xl:col-span-3 ${compactForm ? "h-full min-h-0 overflow-hidden" : ""}`}>
-              <div className="flex flex-wrap items-center justify-end gap-2 border-b border-slate-200 bg-white/70 px-2 pb-2">
-                <div className="mr-auto flex flex-wrap items-center gap-2">
+            <section className={`w-full ${showListPanel ? "xl:col-span-3" : ""} ${compactForm ? "flex min-h-0 flex-col" : ""}`}>
+              <div className="reception-toolbar flex shrink-0 flex-wrap items-center justify-end gap-2 border-b border-slate-200 bg-white/70 px-2 pb-2">
+                <nav className="reception-tabs mr-auto flex flex-wrap items-center gap-2" aria-label="Tiếp đón">
                   <button
                     type="button"
-                    onClick={() => viewTarget ? handleClearForm() : navigate("/tiep-don/nhap")}
+                    onClick={() => viewTarget ? handleFormReset("clear") : navigate("/tiep-don/nhap")}
                     className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1 text-sm font-semibold text-sky-700 hover:bg-sky-100"
+                    aria-current="page"
                     title="Tiếp đón"
                   >
                     <ClipboardCheck size={14} />
@@ -1952,7 +1876,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                     <Ban size={14} />
                     Hồ sơ hủy
                   </button>
-                </div>
+                </nav>
                 <button
                   type="button"
                   onClick={() => navigate("/tiep-don/danh-sach")}
@@ -1964,35 +1888,37 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                 </button>
                 <button
                   type="button"
-                  onClick={handleClearForm}
+                  onClick={() => handleFormReset("clear")}
                   className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-sm font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   Làm trống form
                 </button>
+                {!viewTarget && canAdd && (
+                  <button
+                    type="button"
+                    onClick={() => handleFormReset("demo")}
+                    disabled={!canFillDemo}
+                    className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1 text-sm font-semibold text-violet-700 hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <Shuffle size={14} aria-hidden="true" />
+                    Tạo bệnh nhân mẫu
+                  </button>
+                )}
                 <button
                   type="button"
                   id="btn-save-reception"
-                  onClick={() => saveFlow(false)}
-                  title={!canSave ? "Tài khoản hiện tại chưa có quyền lưu tiếp đón" : "Lưu hồ sơ tiếp đón"}
-                  disabled={!canSave || savingMode !== ""}
-                  className="rounded-lg border border-sky-300 bg-white px-3 py-1 text-sm font-semibold text-sky-700 hover:bg-sky-50 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {savingMode === "save-only" ? "Đang lưu..." : appointmentTarget ? "Xác nhận check-in" : "Lưu tiếp đón"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => saveFlow(true)}
-                  title={!canSave ? "Tài khoản hiện tại chưa có quyền lưu tiếp đón" : "Lưu hồ sơ rồi chuyển sang chọn dịch vụ"}
-                  disabled={!canSave || savingMode !== ""}
+                  onClick={saveFlow}
+                  title={!canSave ? "Tài khoản hiện tại chưa có quyền lưu tiếp đón" : "Lưu hồ sơ rồi chuyển sang chọn phòng khám"}
+                  disabled={!canSave || saving}
                   className="rounded-lg bg-gradient-to-r from-sky-600 to-cyan-500 px-4 py-1 text-sm font-semibold text-white shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-70"
                 >
-                  {savingMode === "move-service" ? "Đang xử lý..." : appointmentTarget ? "Check-in & chọn dịch vụ" : "Lưu tiếp đón & chọn dịch vụ"}
+                  {saving ? "Đang xử lý..." : appointmentTarget ? "Check-in & chọn phòng khám" : "Lưu tiếp đón & chọn phòng khám"}
                 </button>
               </div>
 
               {!canSave && (
                 <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-700">
-                  Tài khoản hiện tại chỉ có quyền xem tiếp đón. Các thao tác lưu, chọn dịch vụ và hủy hồ sơ đã bị khóa.
+                  Tài khoản hiện tại chỉ có quyền xem tiếp đón. Các thao tác lưu, chọn phòng khám và hủy hồ sơ đã bị khóa.
                 </div>
               )}
 
@@ -2023,10 +1949,10 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                 </div>
               )}
 
-              <div className={compactForm ? "mt-2 h-[calc(100%-78px)] overflow-hidden" : "mt-3"}>
-                <div className={compactForm ? "flex h-full min-h-0 flex-col gap-2" : "space-y-2"}>
-                  <PanelSection title="Chọn quầy tiếp đón" className="shrink-0">
-                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-7">
+              <div className={compactForm ? "reception-viewport mt-2 min-h-0 flex-1 overflow-y-auto" : "mt-3"}>
+                <div className="reception-fields">
+                  <PanelSection title="Chọn quầy tiếp đón">
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-7">
                       <InputField label="Mã BN" name="ma_bn" value={form.ma_bn} onChange={handleChange} readOnly />
                       <InputField label="Mã HS" name="ma_hs_hien_tai" value={selectedEncounter?.maHs || ""} onChange={() => {}} readOnly />
                       <SelectField required label="Khu tiếp đón *" name="id_khu_tiep_don" value={form.id_khu_tiep_don} onChange={handleChange} options={areaOptions} error={errors.id_khu_tiep_don} />
@@ -2043,17 +1969,17 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                       />
                       <InputField required label="CCCD *" name="cccd" value={form.cccd} onChange={handleChange} error={errors.cccd} />
                     </div>
-                    <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2 xl:grid-cols-5">
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5">
                       <InputField required label="Họ tên *" name="ho_ten" value={form.ho_ten} onChange={handleChange} error={errors.ho_ten} />
                       <InputField required label="Số điện thoại *" name="so_dien_thoai" value={form.so_dien_thoai} onChange={handleChange} error={errors.so_dien_thoai} />
                       <InputField required type="date" label="Ngày sinh *" name="ngay_sinh" value={form.ngay_sinh} onChange={handleChange} error={errors.ngay_sinh} />
                       <SelectField required label="Giới tính *" name="gioi_tinh" value={form.gioi_tinh} onChange={handleChange} options={GIOI_TINH_OPTIONS} error={errors.gioi_tinh} />
                       <InputField label="Email" name="email" value={form.email} onChange={handleChange} error={errors.email} />
                     </div>
-                    <div className="mt-2 grid grid-cols-1 gap-2 xl:grid-cols-2">
+                    <div className="grid grid-cols-1 xl:grid-cols-2">
                       <TextAreaField required rows={1} label="Lý do khám *" name="ly_do_kham" value={form.ly_do_kham} onChange={handleChange} error={errors.ly_do_kham} />
-                      <div className="grid grid-cols-2 gap-2">
-                        <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700">
+                      <div className="reception-priority grid grid-cols-2">
+                        <label>
                           <input
                             type="checkbox"
                             checked={isMucUuTien(form.muc_uu_tien)}
@@ -2061,7 +1987,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                           />
                           Ưu tiên
                         </label>
-                        <label className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs text-slate-700">
+                        <label>
                           <input
                             type="checkbox"
                             checked={isMucCapCuu(form.muc_uu_tien)}
@@ -2094,14 +2020,13 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                     </div>
                   </PanelSection>
 
-                  <div className={`${viewMode === "form" ? "relative grid min-h-0 flex-1 grid-cols-1 gap-2 pr-9 xl:grid-cols-12" : "relative grid grid-cols-1 gap-2 pr-9 xl:grid-cols-12"}`}>
+                  <div className={`relative grid grid-cols-1 gap-2 pr-9 ${extraInfoCollapsed ? "" : "xl:grid-cols-5"}`}>
                     <PanelSection
                       title="Thông tin cá nhân"
-                      hint="Nhấn [F6]"
-                      className={`${extraInfoCollapsed ? "xl:col-span-6" : "xl:col-span-4"} min-h-0`}
-                      scrollable
+                      shortcut="F6"
+                      className={extraInfoCollapsed ? "" : "xl:col-span-2"}
                     >
-                      <div className="grid grid-cols-1 gap-2">
+                      <div className={`grid grid-cols-1 md:grid-cols-2 ${extraInfoCollapsed ? "xl:grid-cols-4" : ""}`}>
                         <InputField label="Địa chỉ đường" name="dia_chi_duong" value={form.dia_chi_duong} onChange={handleChange} />
                         <WardAutocompleteField
                           label="Xã/Phường"
@@ -2114,117 +2039,21 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                         />
                         <InputField label="Quận/Huyện" name="dia_chi_huyen" value={form.dia_chi_huyen} onChange={handleChange} />
                         <InputField label="Tỉnh/Thành" name="dia_chi_tinh" value={form.dia_chi_tinh} onChange={handleChange} />
+                      </div>
+                      <div className={`grid grid-cols-1 md:grid-cols-3 ${extraInfoCollapsed ? "" : "xl:grid-cols-2"}`}>
                         <InputField label="Nghề nghiệp" name="nghe_nghiep" value={form.nghe_nghiep} onChange={handleChange} />
                         <InputField label="Dân tộc" name="dan_toc" value={form.dan_toc} onChange={handleChange} />
                         <InputField label="Quốc gia" name="quoc_gia" value={form.quoc_gia} onChange={handleChange} />
                       </div>
                     </PanelSection>
 
-                    <PanelSection
-                      title="Thông tin BHYT"
-                      hint="Nhấn [F7]"
-                      className={`${extraInfoCollapsed ? "xl:col-span-6" : "xl:col-span-4"} min-h-0`}
-                      scrollable
-                    >
-                      <div className="grid grid-cols-1 gap-2">
-                        <div
-                          className="grid grid-cols-2 rounded-lg border border-slate-200 bg-slate-100 p-1"
-                          role="group"
-                          aria-label="Tình trạng bảo hiểm y tế"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleInsuranceModeChange(false)}
-                            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                              !isThanhToanBaoHiem(form.doi_tuong_thanh_toan)
-                                ? "bg-white text-slate-800 shadow-sm"
-                                : "text-slate-500 hover:text-slate-700"
-                            }`}
-                            aria-pressed={!isThanhToanBaoHiem(form.doi_tuong_thanh_toan)}
-                          >
-                            Không BHYT
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleInsuranceModeChange(true)}
-                            className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
-                              isThanhToanBaoHiem(form.doi_tuong_thanh_toan)
-                                ? "bg-sky-600 text-white shadow-sm"
-                                : "text-slate-500 hover:text-slate-700"
-                            }`}
-                            aria-pressed={isThanhToanBaoHiem(form.doi_tuong_thanh_toan)}
-                          >
-                            Có BHYT
-                          </button>
-                        </div>
-                        {!isThanhToanBaoHiem(form.doi_tuong_thanh_toan) && (
-                          <p className="rounded-lg border border-sky-100 bg-sky-50 px-3 py-2 text-xs text-sky-800">
-                            Người bệnh không sử dụng BHYT. Các thông tin thẻ không bắt buộc.
-                          </p>
-                        )}
-                        <fieldset
-                          disabled={!isThanhToanBaoHiem(form.doi_tuong_thanh_toan)}
-                          className={`grid grid-cols-1 gap-2 ${
-                            isThanhToanBaoHiem(form.doi_tuong_thanh_toan) ? "" : "opacity-50"
-                          }`}
-                        >
-                        <InputField
-                          required={isThanhToanBaoHiem(form.doi_tuong_thanh_toan)}
-                          label={isThanhToanBaoHiem(form.doi_tuong_thanh_toan) ? "Số thẻ BHYT *" : "Số thẻ BHYT"}
-                          name="so_the_bhyt"
-                          value={form.so_the_bhyt}
-                          onChange={handleChange}
-                          error={errors.so_the_bhyt}
-                        />
-                        <InputField
-                          required={isThanhToanBaoHiem(form.doi_tuong_thanh_toan)}
-                          type="date"
-                          label={isThanhToanBaoHiem(form.doi_tuong_thanh_toan) ? "Ngày hết hạn BHYT *" : "Ngày hết hạn BHYT"}
-                          name="han_bhyt"
-                          value={form.han_bhyt}
-                          onChange={handleChange}
-                          error={errors.han_bhyt}
-                        />
-                        <InputField
-                          required={isThanhToanBaoHiem(form.doi_tuong_thanh_toan)}
-                          label={isThanhToanBaoHiem(form.doi_tuong_thanh_toan) ? "Nơi đăng ký KCB *" : "Nơi đăng ký KCB"}
-                          name="noi_dang_ky_kcb"
-                          value={form.noi_dang_ky_kcb}
-                          onChange={handleChange}
-                          error={errors.noi_dang_ky_kcb}
-                        />
-                        <InputField
-                          required={isThanhToanBaoHiem(form.doi_tuong_thanh_toan)}
-                          label={isThanhToanBaoHiem(form.doi_tuong_thanh_toan) ? "Tuyến khám *" : "Tuyến khám"}
-                          name="tuyen_kham"
-                          value={form.tuyen_kham}
-                          onChange={handleChange}
-                          error={errors.tuyen_kham}
-                        />
-                        <InputField
-                          required={
-                            isThanhToanBaoHiem(form.doi_tuong_thanh_toan) &&
-                            (["chuyen tuyen", "trai tuyen"].includes(toLooseKey(form.tuyen_kham)) ||
-                              toLooseKey(form.nguon_tiep_nhan) === "chuyen tuyen")
-                          }
-                          label="Giấy chuyển tuyến"
-                          name="giay_chuyen_tuyen"
-                          value={form.giay_chuyen_tuyen}
-                          onChange={handleChange}
-                          error={errors.giay_chuyen_tuyen}
-                        />
-                        </fieldset>
-                      </div>
-                    </PanelSection>
-
                     {!extraInfoCollapsed && (
                     <PanelSection
                       title="Thông tin bổ sung"
-                      hint="Nhấn [F8]"
-                      className="xl:col-span-4 min-h-0"
-                      scrollable
+                      shortcut="F8"
+                      className="xl:col-span-3"
                     >
-                      <div className="grid grid-cols-1 gap-2">
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3">
                         {linkedAppointment ? (
                           <InputField readOnly label="Nguồn tiếp nhận" name="nguon_tiep_nhan" value={form.nguon_tiep_nhan} />
                         ) : (
@@ -2272,17 +2101,18 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                     <button
                       type="button"
                       onClick={() => setExtraInfoCollapsed((old) => !old)}
+                      aria-expanded={!extraInfoCollapsed}
                       title={extraInfoCollapsed ? "Mở thông tin bổ sung" : "Thu gọn thông tin bổ sung"}
                       aria-label={extraInfoCollapsed ? "Mở thông tin bổ sung" : "Thu gọn thông tin bổ sung"}
-                      className="absolute bottom-0 right-0 top-0 z-10 flex w-8 flex-col items-center justify-center rounded-r-xl border border-cyan-200 bg-[#0b4fa3] text-[10px] font-bold uppercase text-cyan-50 shadow-sm transition hover:bg-[#0a438b] focus:outline-none focus:ring-2 focus:ring-cyan-300"
+                      className="reception-toggle absolute bottom-0 right-0 top-0 z-10 flex w-8 flex-col items-center justify-center rounded-r-xl border border-cyan-200 bg-[#0b4fa3] font-bold uppercase text-cyan-50 shadow-sm transition hover:bg-[#0a438b] focus:outline-none focus:ring-2 focus:ring-cyan-300"
                     >
                       <ChevronDown className={`mb-2 h-3.5 w-3.5 transition ${extraInfoCollapsed ? "-rotate-90" : "rotate-90"}`} />
                       <span className="leading-none [writing-mode:vertical-rl]">Thông tin bổ sung</span>
                     </button>
                   </div>
 
-                  <PanelSection title="Thông tin sinh hiệu" hint="Nhấn [F9]" className="shrink-0">
-                    <div className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-8">
+                  <PanelSection title="Thông tin sinh hiệu" shortcut="F9">
+                    <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8">
                       <InputField label="Nhiệt độ (°C)" name="nhietDo" value={vital.nhietDo} onChange={handleVitalChange} error={errors.nhietDo} />
                       <InputField label="Nhịp tim" name="nhipTim" value={vital.nhipTim} onChange={handleVitalChange} error={errors.nhipTim} />
                       <InputField label="SpO2 (%)" name="spo2" value={vital.spo2} onChange={handleVitalChange} error={errors.spo2} />
@@ -2291,12 +2121,14 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                       <InputField label="Nhịp thở" name="nhipTho" value={vital.nhipTho} onChange={handleVitalChange} error={errors.nhipTho} />
                       <InputField label="Chiều cao (cm)" name="chieuCao" value={vital.chieuCao} onChange={handleVitalChange} error={errors.chieuCao} />
                       <InputField label="Cân nặng (kg)" name="canNang" value={vital.canNang} onChange={handleVitalChange} error={errors.canNang} />
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
                       <InputField label="BMI (tự tính)" name="bmi" value={vital.bmi} onChange={handleVitalChange} readOnly />
                       <InputField label="Dị ứng thuốc" name="diUngThuoc" value={vital.diUngThuoc} onChange={handleVitalChange} />
                       <InputField label="Tình trạng mang thai" name="tinhTrangMangThai" value={vital.tinhTrangMangThai} onChange={handleVitalChange} />
                       <InputField label="Mức độ đau sinh hiệu (0-10)" name="mucDoDau" value={vital.mucDoDau} onChange={handleVitalChange} error={errors.mucDoDau} />
                       <TextAreaField rows={1} label="Bệnh nền" name="benhNen" value={vital.benhNen} onChange={handleVitalChange} />
-                      <TextAreaField rows={1} label="Triệu chứng nguy hiểm" name="trieuChungNguyHiem" value={vital.trieuChungNguyHiem} onChange={handleVitalChange} />
+                      <TextAreaField rows={1} label="Triệu chứng nguy hiểm" placeholder="Nhập triệu chứng" name="trieuChungNguyHiem" value={vital.trieuChungNguyHiem} onChange={handleVitalChange} />
                     </div>
                   </PanelSection>
                 </div>
@@ -2315,16 +2147,20 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
           />
         )}
 
-        {confirmClearModal && (
+        {formResetAction && (
           <ConfirmModal
-            title="Xác nhận làm trống form"
-            content="Bạn đang nhập dở dữ liệu. Bạn có chắc muốn làm trống toàn bộ form?"
-            confirmText="Làm trống"
-            danger
-            onCancel={() => setConfirmClearModal(false)}
+            title={formResetAction === "demo" ? "Thay nội dung đang nhập bằng bệnh nhân mẫu?" : "Xác nhận làm trống form"}
+            content={formResetAction === "demo"
+              ? "Form sẽ được điền thông tin của một bệnh nhân mẫu mới."
+              : "Bạn đang nhập dở dữ liệu. Bạn có chắc muốn làm trống toàn bộ form?"}
+            confirmText={formResetAction === "demo" ? "Điền mẫu" : "Làm trống"}
+            danger={formResetAction === "clear"}
+            onCancel={() => setFormResetAction("")}
             onConfirm={() => {
-              setConfirmClearModal(false);
-              resetForm();
+              setFormResetAction("");
+              if (formResetAction !== "demo" || canFillDemo) {
+                resetForm(formResetAction === "demo" ? createDemoIntake() : null);
+              }
             }}
           />
         )}
@@ -2366,17 +2202,14 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
   );
 }
 
-function PanelSection({ title, hint = "", children, className = "", scrollable = false, headerAction = null }) {
+function PanelSection({ title, shortcut, children, className = "" }) {
   return (
-    <section className={`overflow-hidden rounded-xl border border-slate-300 bg-white ${className}`}>
-      <div className="flex items-center justify-between gap-2 bg-[#0b4fa3] px-3 py-1">
-        <h3 className="text-[13px] font-bold text-white">{title}</h3>
-        <div className="flex items-center gap-2">
-          {hint ? <span className="text-[10px] font-semibold text-cyan-100">{hint}</span> : null}
-          {headerAction}
-        </div>
+    <section className={`flex min-w-0 flex-col rounded-xl border border-slate-300 bg-white ${className}`}>
+      <div className="reception-heading flex items-center justify-between gap-2 rounded-t-[11px] bg-[#0b4fa3]">
+        <h3 className="font-bold text-white">{title}</h3>
+        {shortcut && <span className="text-xs font-semibold text-cyan-100">Nhấn [{shortcut}]</span>}
       </div>
-      <div className={`p-2 ${scrollable ? "h-full overflow-y-auto pr-1" : ""}`}>{children}</div>
+      <div className="reception-rows">{children}</div>
     </section>
   );
 }
@@ -2542,7 +2375,7 @@ function InputField({ label, name, value, onChange, readOnly = false, error = ""
   const fieldPlaceholder = placeholder || buildFieldPlaceholder(label, type, readOnly);
   return (
     <label className="block">
-      <span className={`mb-0.5 block text-[11px] font-semibold ${required ? "text-rose-600" : "text-slate-600"}`}>{label}</span>
+      <span className={`block font-semibold ${required ? "text-rose-600" : "text-slate-600"}`}>{label}</span>
       <input
         type={type}
         name={name}
@@ -2569,13 +2402,13 @@ function SelectField({ label, name, value, onChange, options = [], error = "", r
   return (
     <AnimatedSelect
       label={label}
-      labelClassName={required ? "!text-rose-600 !text-[11px]" : "!text-[11px]"}
+      labelClassName={required ? "!text-rose-600" : ""}
       value={value || ""}
       onChange={(nextValue) => onChange?.({ target: { name, value: nextValue } })}
       options={optionItems}
       placeholder={selectPlaceholder}
       error={error}
-      buttonClassName="!rounded-lg !py-1 !text-[13px]"
+      buttonClassName="reception-select !rounded-lg !py-1"
     />
   );
 }
@@ -2584,7 +2417,7 @@ function TextAreaField({ label, name, value, onChange, error = "", rows = 3, req
   const fieldPlaceholder = placeholder || buildFieldPlaceholder(label, "text", false);
   return (
     <label className="block">
-      <span className={`mb-0.5 block text-[11px] font-semibold ${required ? "text-rose-600" : "text-slate-600"}`}>{label}</span>
+      <span className={`block font-semibold ${required ? "text-rose-600" : "text-slate-600"}`}>{label}</span>
       <textarea
         name={name}
         value={value || ""}
@@ -2631,7 +2464,7 @@ function WardAutocompleteField({
 
   return (
     <label className="block">
-      <span className="mb-0.5 block text-[11px] font-semibold text-slate-600">{label}</span>
+      <span className="block font-semibold text-slate-600">{label}</span>
       <div ref={wrapperRef} className="relative">
         <div className="relative">
           <MapPin size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -2697,7 +2530,7 @@ function WardAutocompleteField({
   );
 }
 
-function EncounterCard({ record, canSave, canDelete, onPrefill, onTimeline, onSelectService, onCancel }) {
+function EncounterCard({ record, canSave, canDelete, onPrefill, onTimeline, onSelectRoom, onCancel }) {
   const status = normalizeStatus(record?.trangThai);
   const statusMeta = meta(status);
   const stepIndex = FLOW_STEPS.indexOf(status);
@@ -2764,9 +2597,9 @@ function EncounterCard({ record, canSave, canDelete, onPrefill, onTimeline, onSe
             Nạp vào form
           </button>
         )}
-        {canSave && record?.canSelectService && (
-          <button type="button" onClick={onSelectService} className="inline-flex items-center rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 font-semibold text-sky-700 hover:bg-sky-100">
-            Chọn dịch vụ
+        {canSave && record?.canAssignRoom && (
+          <button type="button" onClick={onSelectRoom} className="inline-flex items-center rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 font-semibold text-sky-700 hover:bg-sky-100">
+            Chọn phòng khám
           </button>
         )}
         {canDelete && record?.canCancel && (

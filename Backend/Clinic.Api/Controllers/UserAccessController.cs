@@ -122,6 +122,7 @@ namespace Clinic.Api.Controllers
         public UserAccessController(DACNDbContext db) => _db = db;
 
 
+        [RequireFeature("PHAN_QUYEN")]
         [HttpGet("vaitro")]
         public async Task<IActionResult> GetRoles()
         {
@@ -132,6 +133,7 @@ namespace Clinic.Api.Controllers
         }
 
         // 2️⃣ Lấy danh sách quyền
+        [RequireFeature("PHAN_QUYEN")]
         [HttpGet("quyen")]
         public async Task<IActionResult> GetPermissions()
         {
@@ -154,6 +156,7 @@ namespace Clinic.Api.Controllers
             return Ok(perms);
         }
 
+        [RequireFeature("PHAN_QUYEN")]
         [HttpGet("vaitroquyen")]
         public async Task<IActionResult> GetRolePermissions([FromQuery] int roleId)
         {
@@ -208,6 +211,7 @@ namespace Clinic.Api.Controllers
             return Ok(sanitized);
         }
 
+        [RequireFeature("PHAN_QUYEN")]
         [HttpGet("vaitro/{roleId:int}/members")]
         public async Task<IActionResult> GetRoleMembers(int roleId)
         {
@@ -378,6 +382,7 @@ namespace Clinic.Api.Controllers
         [HttpGet("{id:long}/permissions")]
         public async Task<IActionResult> GetUserPermissions(long id)
         {
+            if (id != User.ActorId() && !User.IsAdministrator()) return Forbid();
             // Lấy user + danh sách role
             var user = await _db.NguoiDungs
                 .Where(u => u.Id == id)
@@ -523,7 +528,7 @@ namespace Clinic.Api.Controllers
 
             var assignedRoomIds = await _db.BacSiPhongs
                 .AsNoTracking()
-                .Where(x => x.IdBacSi == id)
+                .Where(x => x.IdBacSi == id && x.IdPhongNavigation.HoatDong != false)
                 .Select(x => x.IdPhong)
                 .Distinct()
                 .ToListAsync();
@@ -608,6 +613,7 @@ namespace Clinic.Api.Controllers
         [HttpGet("{id:long}/can")]
         public async Task<IActionResult> Can(long id, [FromQuery] string feature, [FromQuery] string action)
         {
+            if (id != User.ActorId() && !User.IsAdministrator()) return Forbid();
             if (string.IsNullOrWhiteSpace(feature) || string.IsNullOrWhiteSpace(action))
                 return BadRequest(new { message = "Thiếu feature hoặc action." });
 
@@ -691,6 +697,7 @@ namespace Clinic.Api.Controllers
         [RequireFeature("PHAN_QUYEN")]
         public async Task<IActionResult> UpdateUserRolesWithAudit(long id, [FromBody] List<string> roleNames)
         {
+            if (id == User.ActorId()) return Forbid();
             roleNames ??= new List<string>();
             var user = await _db.NguoiDungs.FirstOrDefaultAsync(x => x.Id == id);
             if (user == null)
@@ -755,6 +762,7 @@ namespace Clinic.Api.Controllers
         [RequireFeature("PHAN_QUYEN")]
         public async Task<IActionResult> ApplyReceptionPreset(long id, [FromBody] ReceptionPresetRequest? req)
         {
+            if (id == User.ActorId()) return Forbid();
             var preset = (req?.Preset ?? "").Trim().ToUpperInvariant();
             if (preset != "FULL" && preset != "CHI_XEM" && preset != "KHONG_TRUY_CAP")
                 return BadRequest(new { message = "Preset không hợp lệ. Hợp lệ: FULL, CHI_XEM, KHONG_TRUY_CAP." });
@@ -852,6 +860,7 @@ namespace Clinic.Api.Controllers
         [RequireFeature("PHAN_QUYEN")]
         public async Task<IActionResult> ClonePermissions([FromBody] ClonePermissionsRequest req)
         {
+            if (req.TargetUserId == User.ActorId()) return Forbid();
             if (req.SourceUserId <= 0 || req.TargetUserId <= 0)
                 return BadRequest(new { message = "Thiếu user nguồn hoặc user đích." });
             if (req.SourceUserId == req.TargetUserId)
@@ -930,6 +939,7 @@ namespace Clinic.Api.Controllers
             });
         }
 
+        [RequireFeature("PHAN_QUYEN")]
         [HttpGet("{id:long}/permission-conflicts")]
         public async Task<IActionResult> GetUserPermissionConflicts(long id)
         {
@@ -1005,6 +1015,7 @@ namespace Clinic.Api.Controllers
             });
         }
 
+        [RequireFeature("PHAN_QUYEN")]
         [HttpGet("permission-audit")]
         public async Task<IActionResult> GetPermissionAudit(
             [FromQuery] long? userId,
@@ -1073,6 +1084,7 @@ namespace Clinic.Api.Controllers
             if (last.Action == "USER_ROLES_UPDATED" || last.Action == "USER_RECEPTION_PRESET_APPLIED" || last.Action == "USER_PERMISSION_CLONED")
             {
                 var targetId = last.TargetUserId ?? last.EntityId;
+                if (targetId == User.ActorId()) return Forbid();
                 if (!targetId.HasValue)
                     return BadRequest(new { message = "Bản ghi không xác định user cần hoàn tác." });
 

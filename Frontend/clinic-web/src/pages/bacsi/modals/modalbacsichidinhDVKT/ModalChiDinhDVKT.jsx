@@ -1,3 +1,4 @@
+import Swal from "sweetalert2";
 import React, { useEffect, useState } from "react";
 import { Activity } from "lucide-react";
 import ModalDVKTFilter from "./ModalChiDinhDVKTFilter";
@@ -11,6 +12,7 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
   const [dsDVKT, setDsDVKT] = useState([]);
   const [selected, setSelected] = useState([]);
   const [filterLoai, setFilterLoai] = useState("all");
+  const [orderFields,setOrderFields]=useState({});
   const [search, setSearch] = useState("");
   const [animate, setAnimate] = useState(false);
 
@@ -29,9 +31,9 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
   useEffect(() => {
     if (!open) return;
 
-    console.log("[ModalChiDinhDVKT] OPEN -> idLanKham =", idLanKham);
     loadDVKT();
     setSelected([]);
+    setOrderFields({});
     setFilterLoai("all");
     setSearch("");
     setAnimate(false);
@@ -75,7 +77,9 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
       return;
     }
 
-    console.log("[ModalChiDinhDVKT] handleSubmit() - selected =", selected);
+    if(selected.some(dv=>/^CDHA-CT-/i.test(dv.maDvkt) && (!orderFields[dv.id]?.chanDoanChiDinh?.trim() || !orderFields[dv.id]?.ghiChu?.trim()))){
+      return Swal.fire("Thiếu chỉ định CT","Nhập chẩn đoán và yêu cầu kiểm tra.","warning");
+    }
     setLoading(true);
     const printWindow = openPrintPlaceholder();
 
@@ -88,12 +92,10 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
           idBacSi,
           idDVKT: dv.id,
           soLuong: dv.soLuong,
-          ghiChu: "",
+          ...orderFields[dv.id],
         };
 
-        console.log("[ModalChiDinhDVKT] Gửi DTO ->", dto);
         const res = await BacSiApi.chiDinhDVKT(dto);
-        console.log("[ModalChiDinhDVKT] Kết quả API ->", res);
 
         if (!res?.ok) {
           const msg = res?.message || res?.data?.message || res?.data?.error || "Không thể chỉ định DVKT.";
@@ -171,6 +173,14 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
           </div>
 
           <div className="w-1/2 flex flex-col min-h-0">
+            <div className="max-h-32 overflow-auto">
+              {selected.map(dv=><div key={dv.id} className="grid grid-cols-3 gap-2 px-3 py-1 text-xs items-center bg-sky-50">
+                <strong>{dv.tenDvkt}{/^CDHA-CT-/i.test(dv.maDvkt)?" *":""}</strong>
+                {[["chanDoanChiDinh","Chẩn đoán chỉ định"],["ghiChu","Yêu cầu kiểm tra"]].map(([k,label])=>
+                  <input key={k} aria-label={label} placeholder={label} className="border rounded-lg px-2 h-9" maxLength={k==="ghiChu"?250:512}
+                    value={orderFields[dv.id]?.[k]||""} onChange={e=>setOrderFields({...orderFields,[dv.id]:{...orderFields[dv.id],[k]:e.target.value}})}/>)}
+              </div>)}
+            </div>
             <ModalDVKTTotals selected={selected} />
 
             <ModalDVKTSelected selected={selected} updateSoLuong={updateSoLuong} toggleSelect={toggleSelect} />

@@ -281,8 +281,7 @@ public partial class DACNDbContext : DbContext
                 .HasColumnName("email");
             entity.Property(e => e.GioiTinh)
                 .HasMaxLength(10)
-                .IsUnicode(false)
-                .UseCollation("SQL_Latin1_General_CP1_CI_AS")
+                .IsUnicode()
                 .HasColumnName("gioi_tinh");
             entity.Property(e => e.GhiChuDinhDanh)
                 .HasMaxLength(500)
@@ -603,7 +602,6 @@ public partial class DACNDbContext : DbContext
             entity.Property(e => e.DaGuiNhac).HasColumnName("da_gui_nhac");
             entity.Property(e => e.GhiChu)
                 .HasMaxLength(255)
-                .IsUnicode(false)
                 .UseCollation("SQL_Latin1_General_CP1_CI_AS")
                 .HasColumnName("ghi_chu");
             entity.Property(e => e.GioBatDau).HasColumnName("gio_bat_dau");
@@ -729,7 +727,6 @@ public partial class DACNDbContext : DbContext
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.GhiChu)
                 .HasMaxLength(255)
-                .IsUnicode(false)
                 .UseCollation("SQL_Latin1_General_CP1_CI_AS")
                 .HasColumnName("ghi_chu");
             entity.Property(e => e.IdBacSi).HasColumnName("id_bac_si");
@@ -960,7 +957,6 @@ public partial class DACNDbContext : DbContext
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.ChanDoan)
                 .HasMaxLength(255)
-                .IsUnicode(false)
                 .UseCollation("SQL_Latin1_General_CP1_CI_AS")
                 .HasColumnName("chan_doan");
             entity.Property(e => e.GhiChu)
@@ -1003,7 +999,6 @@ public partial class DACNDbContext : DbContext
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.GhiChu)
                 .HasMaxLength(255)
-                .IsUnicode(false)
                 .UseCollation("SQL_Latin1_General_CP1_CI_AS")
                 .HasColumnName("ghi_chu");
             entity.Property(e => e.GiamGia)
@@ -1075,12 +1070,10 @@ public partial class DACNDbContext : DbContext
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.ChanDoanCuoi)
                 .HasMaxLength(255)
-                .IsUnicode(false)
                 .UseCollation("SQL_Latin1_General_CP1_CI_AS")
                 .HasColumnName("chan_doan_cuoi");
             entity.Property(e => e.ChanDoanSoBo)
                 .HasMaxLength(255)
-                .IsUnicode(false)
                 .UseCollation("SQL_Latin1_General_CP1_CI_AS")
                 .HasColumnName("chan_doan_so_bo");
             entity.Property(e => e.CreatedAt)
@@ -1091,7 +1084,6 @@ public partial class DACNDbContext : DbContext
                 .HasColumnName("ghi_chu");
             entity.Property(e => e.HuongXuTri)
                 .HasMaxLength(50)
-                .IsUnicode(false)
                 .UseCollation("SQL_Latin1_General_CP1_CI_AS")
                 .HasColumnName("huong_xu_tri");
             entity.Property(e => e.IdBacSi).HasColumnName("id_bac_si");
@@ -1107,7 +1099,6 @@ public partial class DACNDbContext : DbContext
                 .HasColumnName("ket_qua_kham");
             entity.Property(e => e.LyDo)
                 .HasMaxLength(255)
-                .IsUnicode(false)
                 .UseCollation("SQL_Latin1_General_CP1_CI_AS")
                 .HasColumnName("ly_do");
             entity.Property(e => e.ThoiGianBatDau)
@@ -1580,7 +1571,6 @@ public partial class DACNDbContext : DbContext
             entity.Property(e => e.SoLuongTon).HasColumnName("so_luong_ton");
             entity.Property(e => e.Ten)
                 .HasMaxLength(150)
-                .IsUnicode(false)
                 .UseCollation("SQL_Latin1_General_CP1_CI_AS")
                 .HasColumnName("ten");
 

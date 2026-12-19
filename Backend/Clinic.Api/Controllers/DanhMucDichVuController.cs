@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -6,10 +7,12 @@ using Microsoft.EntityFrameworkCore;
 using Clinic.Api.Data;
 using Clinic.Api.Models;
 using Clinic.Api.Dtos;
+using Clinic.Api.Services;
 
 namespace Clinic.Api.Controllers
 {
     [ApiController]
+    [RequireFeature("DANH_MUC")]
     [Route("api/[controller]")]
     public class DanhMucDichVuController : ControllerBase
     {
@@ -140,11 +143,15 @@ namespace Clinic.Api.Controllers
                 q = q.Where(x =>
                     x.HoatDong == true &&
                     x.NgayApDung <= d &&
-                    (x.NgayHetHan == null || x.NgayHetHan >= d));
+                    (x.NgayHetHan == null || x.NgayHetHan >= d) &&
+                    !_db.DichVuGia.Any(y => y.IdDichVu == x.IdDichVu && y.IdPhong == x.IdPhong
+                        && y.DoiTuongApDung == x.DoiTuongApDung && y.HoatDong == true
+                        && y.NgayApDung <= d && (y.NgayHetHan == null || y.NgayHetHan >= d)
+                        && (y.NgayApDung > x.NgayApDung || (y.NgayApDung == x.NgayApDung && y.Id > x.Id))));
             }
 
             var list = await q
-                .OrderByDescending(x => x.NgayApDung)
+                .OrderByDescending(x => x.NgayApDung).ThenByDescending(x => x.Id)
                 .Select(x => new DichVuGiaDto
                 {
                     Id = x.Id,
@@ -194,9 +201,23 @@ namespace Clinic.Api.Controllers
             });
         }
 
+        private static string? ValidatePrice(DichVuGiaCreateUpdateDto dto)
+        {
+            if (dto.IdDichVu <= 0 || dto.DonGia <= 0 || dto.NgayApDung == default)
+                return "Cần chọn dịch vụ, đơn giá dương và ngày áp dụng.";
+            if (dto.NgayHetHan?.Date < dto.NgayApDung.Date)
+                return "Ngày hết hạn không được trước ngày áp dụng.";
+            if (PricingService.IsInsurancePrice(dto.DoiTuongApDung))
+                return "Đối tượng này không áp dụng tại phòng khám.";
+            return null;
+        }
+
+        [Microsoft.AspNetCore.Authorization.Authorize(Roles = "ADMIN,QUAN_TRI")]
         [HttpPost("dich-vu-gia")]
         public async Task<IActionResult> CreateDichVuGia([FromBody] DichVuGiaCreateUpdateDto dto)
         {
+            if (ValidatePrice(dto) is string error) return BadRequest(error);
+
             var entity = new DichVuGium
             {
                 IdDichVu = dto.IdDichVu,
@@ -214,28 +235,33 @@ namespace Clinic.Api.Controllers
             return Ok(new { message = "Thêm giá dịch vụ thành công!", id = entity.Id });
         }
 
+        [Microsoft.AspNetCore.Authorization.Authorize(Roles = "ADMIN,QUAN_TRI")]
         [HttpPut("dich-vu-gia/{id}")]
         public async Task<IActionResult> UpdateDichVuGia(long id, [FromBody] DichVuGiaCreateUpdateDto dto)
         {
+            if (ValidatePrice(dto) is string error) return BadRequest(error);
+
             var entity = await _db.DichVuGia.FindAsync(id);
             if (entity == null)
                 return NotFound("Không tìm thấy giá dịch vụ.");
 
-            entity.IdDichVu = dto.IdDichVu;
-            entity.IdPhong = dto.IdPhong;
-            entity.DonGia = dto.DonGia;
-            entity.NgayApDung = DateOnly.FromDateTime(dto.NgayApDung);
-            entity.NgayHetHan = dto.NgayHetHan.HasValue
-                ? DateOnly.FromDateTime(dto.NgayHetHan.Value)
-                : entity.NgayHetHan;
-            entity.DoiTuongApDung = dto.DoiTuongApDung;
+            // CS08. A price change always creates a new dated version.
+            if (entity.DonGia != dto.DonGia || entity.NgayApDung != DateOnly.FromDateTime(dto.NgayApDung)
+                || entity.IdDichVu != dto.IdDichVu || entity.IdPhong != dto.IdPhong
+                || entity.DoiTuongApDung != dto.DoiTuongApDung)
+            {
+                if (dto.NgayApDung.Date < DateTime.Today)
+                    return BadRequest("Giá mới phải có hiệu lực từ hôm nay hoặc sau đó.");
+                return await CreateDichVuGia(dto);
+            }
+            entity.NgayHetHan = dto.NgayHetHan.HasValue ? DateOnly.FromDateTime(dto.NgayHetHan.Value) : null;
             entity.GhiChu = dto.GhiChu;
             entity.HoatDong = dto.HoatDong ?? entity.HoatDong;
-
             await _db.SaveChangesAsync();
-            return Ok(new { message = "Cập nhật giá dịch vụ thành công!" });
+            return Ok(new { message = "Cập nhật thông tin giá dịch vụ thành công!", id = entity.Id });
         }
 
+        [Microsoft.AspNetCore.Authorization.Authorize(Roles = "ADMIN,QUAN_TRI")]
         [HttpDelete("dich-vu-gia/{id}")]
         public async Task<IActionResult> SoftDeleteDichVuGia(long id)
         {
@@ -254,15 +280,13 @@ namespace Clinic.Api.Controllers
         {
             var today = DateOnly.FromDateTime(DateTime.Today);
 
-            var result = await _db.DichVuGia
-                .Include(x => x.IdDichVuNavigation)
+            var rows = await _db.DichVuGia.AsNoTracking()
                 .Where(x => x.HoatDong == true &&
                             x.NgayApDung <= today &&
                             (x.NgayHetHan == null || x.NgayHetHan >= today))
-                .GroupBy(x => x.IdDichVu)
-                .Select(g => g.OrderByDescending(x => x.NgayApDung).FirstOrDefault())
                 .Select(x => new
                 {
+                    x.Id, x.DoiTuongApDung,
                     IdDichVu = x.IdDichVu,
                     TenDichVu = x.IdDichVuNavigation.Ten,
                     DonGia = x.DonGia,
@@ -270,6 +294,10 @@ namespace Clinic.Api.Controllers
                 })
                 .ToListAsync();
 
+            var result = rows.Where(x => !PricingService.IsInsurancePrice(x.DoiTuongApDung))
+                .GroupBy(x => x.IdDichVu)
+                .Select(g => g.MaxBy(x => (x.NgayApDung, x.Id))!)
+                .Select(x => new { x.IdDichVu, x.TenDichVu, x.DonGia, x.NgayApDung });
             return Ok(result);
         }
 
@@ -279,8 +307,9 @@ namespace Clinic.Api.Controllers
         {
             var data = await _db.PhongKhams
                 .Where(x => x.HoatDong == true)
-                .OrderBy(x => x.TenPhong)
-                .Select(x => new { x.Id, x.MaPhong, x.TenPhong })
+                .OrderBy(x => x.KhoaPhong)
+                .ThenBy(x => x.TenPhong)
+                .Select(x => new { x.Id, x.MaPhong, x.TenPhong, x.KhoaPhong })
                 .ToListAsync();
 
             return Ok(data);

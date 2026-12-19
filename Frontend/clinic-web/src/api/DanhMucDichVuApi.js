@@ -2,6 +2,7 @@
 // 📁 src/api/DanhMucDichVuApi.js
 // ============================================
 import axios from "axios";
+import { operationsToken } from "./OperationsApi";
 
 // ✅ Khởi tạo axios instance
 const api = axios.create({
@@ -11,6 +12,12 @@ const api = axios.create({
     "Content-Type": "application/json; charset=utf-8",
     Accept: "application/json; charset=utf-8",
   },
+});
+
+api.interceptors.request.use((config) => {
+  const token = operationsToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
 });
 
 // ✅ Interceptor để log lỗi rõ ràng và đảm bảo UTF-8

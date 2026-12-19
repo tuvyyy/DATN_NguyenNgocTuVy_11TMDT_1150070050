@@ -341,6 +341,10 @@ export default function StaffDashboard() {
                 </div>
               </div>
               
+              <button type="button" onClick={() => navigate("/chinh-sach")}
+                className="rounded-lg border border-white/50 bg-white/10 px-4 py-2 text-sm font-semibold text-white hover:bg-white/20 md:ml-auto">
+                Chính sách nghiệp vụ
+              </button>
               {/* Dynamic Clock Widget */}
               <div className="flex flex-col md:items-end bg-black/25 border border-white/10 rounded-xl p-3.5 min-w-[220px]">
                 <p className="text-2xl font-bold font-mono tracking-wider text-white select-none">

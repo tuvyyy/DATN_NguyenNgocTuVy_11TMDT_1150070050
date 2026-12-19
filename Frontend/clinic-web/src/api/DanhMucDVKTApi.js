@@ -1,11 +1,17 @@
 // src/api/DanhMucDVKTApi.js
 import axios from "axios";
+import { operationsToken } from "./OperationsApi";
 
 const BASE = "https://localhost:7007/api/admin/dvkt";
 
 const api = axios.create({
   baseURL: BASE,
   headers: { "Content-Type": "application/json" },
+});
+api.interceptors.request.use((config) => {
+  const token = operationsToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
 });
 
 // NHÓM DVKT

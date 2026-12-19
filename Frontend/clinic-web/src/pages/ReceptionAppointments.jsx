@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ArrowRight, CalendarDays, Plus, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CalendarDays, Plus, Search } from "lucide-react";
 import { createAppointmentV2, listAppointmentsV2, lookupPatientV2 } from "../api/TiepDonApi";
 import { usePermission } from "../hooks/UsePermission";
 import MainLayout from "../layouts/MainLayout";
 import { appointmentDateKey, formatAppointmentDate, formatAppointmentTime } from "../utils/appointmentTime";
+import CorporateBookingPanel from "./CorporateBookingPanel";
 
 const inputClass = "h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-200";
 const secondaryButton = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:border-sky-600 hover:text-sky-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 disabled:opacity-50";
@@ -17,8 +18,15 @@ const statuses = {
 
 export default function ReceptionAppointments() {
   const { canView, canAdd, loading: permissionLoading } = usePermission("TIEP_DON");
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedDate = searchParams.get("date");
+  const mode = searchParams.get("mode") === "corporate" ? "corporate" : "individual";
+  const setMode = (nextMode) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextMode === "corporate") next.set("mode", "corporate");
+    else next.delete("mode");
+    setSearchParams(next, { replace: true });
+  };
   const [date, setDate] = useState(() => /^\d{4}-\d{2}-\d{2}$/.test(requestedDate || "") ? requestedDate : appointmentDateKey());
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
@@ -60,9 +68,31 @@ export default function ReceptionAppointments() {
               <Link to="/tiep-don/danh-sach" className="inline-flex items-center gap-2 rounded text-sm font-medium text-sky-800 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600">
                 <ArrowLeft size={16} aria-hidden="true" /> Danh sách tiếp đón
               </Link>
-              <h1 className="mt-2 text-2xl font-semibold text-slate-900">Lịch hẹn</h1>
+              <div className="mt-2 flex flex-wrap items-center gap-4">
+                <h1 className="text-2xl font-semibold text-slate-900">Lịch hẹn</h1>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-white p-1">
+                  <button
+                    type="button"
+                    onClick={() => setMode("individual")}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold transition ${
+                      mode === "individual" ? "bg-[#0077B6] text-white" : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <CalendarDays size={15} aria-hidden="true" /> Lịch hẹn lẻ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMode("corporate")}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-semibold transition ${
+                      mode === "corporate" ? "bg-[#0077B6] text-white" : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <Building2 size={15} aria-hidden="true" /> Khám đoàn công ty
+                  </button>
+                </div>
+              </div>
             </div>
-            {canView && canAdd && !bookingOpen && (
+            {mode === "individual" && canView && canAdd && !bookingOpen && (
               <button type="button" className={primaryButton} onClick={() => { setNotice(""); setBookingOpen(true); }}>
                 <Plus size={17} aria-hidden="true" /> Tạo lịch hẹn
               </button>
@@ -71,7 +101,8 @@ export default function ReceptionAppointments() {
 
           {permissionLoading && <p role="status">Đang kiểm tra quyền tiếp đón…</p>}
           {!permissionLoading && !canView && <p>Bạn không có quyền xem lịch hẹn.</p>}
-          {canView && (
+          {canView && mode === "corporate" && <CorporateBookingPanel canAdd={canAdd} />}
+          {canView && mode === "individual" && (
             <>
               {notice && <p role="status" className="break-words rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
               {bookingOpen && canAdd && (
