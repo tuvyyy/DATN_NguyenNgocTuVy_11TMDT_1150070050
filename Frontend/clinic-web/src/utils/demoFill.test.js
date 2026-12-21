@@ -4,6 +4,8 @@ import {
   createDemoExam,
   createDemoIndicatorValue,
   createDemoPrescription,
+  createDemoPrescriptionCase,
+  findDemoOrderService,
 } from "./demoFill";
 
 describe("demoFill", () => {
@@ -58,6 +60,89 @@ describe("demoFill", () => {
     expect(result.ct).toMatchObject({ lanChup: 1, bacSiDocId: 6 });
     expect(result.ct.ketLuanCt && result.ct.danDoCt && result.summary).toBeTruthy();
     expect(createDemoCtResult("CT", []).ct.bacSiDocId).toBeNull();
+  });
+
+  // Catalogue shaped like DACN: most strengths only appear in the name.
+  const catalogue = [
+    { id: 2, ten: "Amoxicillin 500mg", donVi: "Viên", hanSuDung: "2026-06-30" },
+    { id: 3, ten: "Vitamin C 100mg", hamLuong: "100mg", donVi: "Viên", hanSuDung: "2027-01-15" },
+    { id: 10, ten: "Ibuprofen 400mg", donVi: "Viên" },
+    { id: 14, ten: "Ciprofloxacin 500mg", donVi: "Viên" },
+    { id: 15, ten: "Azithromycin 250mg", donVi: "Viên" },
+    { id: 16, ten: "Metformin 500mg", donVi: "Viên" },
+    { id: 17, ten: "Gliclazide 80mg", donVi: "Viên" },
+    { id: 28, ten: "Cetirizine 10mg", donVi: "Viên" },
+    { id: 31, ten: "Vitamin C 500mg", donVi: "Viên" },
+    { id: 33, ten: "Calcium D3", donVi: "Viên" },
+    { id: 35, ten: "Penicillin", hamLuong: "500mg", donVi: "Viên" },
+    { id: 36, ten: "Ibuprofen", hamLuong: "200mg", donVi: "Viên" },
+  ];
+  const today = new Date(2026, 11, 21);
+  const idsOf = (caseId) => createDemoPrescriptionCase(catalogue, caseId, today).items.map((item) => item.row.id);
+  const dailyDose = ({ fields }) => fields.sang + fields.trua + fields.chieu + fields.toi + fields.khuya;
+
+  test("every prescription case builds the drugs its rule needs", () => {
+    expect(idsOf("hop_le")).toEqual([28, 31]);
+    expect(idsOf("trung_hoat_chat")).toEqual([3, 31]);
+    expect(idsOf("tuong_tac_nang")).toEqual([14, 15]);
+    expect(idsOf("tuong_tac_luu_y")).toEqual([17, 16]);
+    expect(idsOf("di_ung")).toEqual([35]);
+    expect(idsOf("chong_chi_dinh")).toEqual([10]);
+    expect(idsOf("het_han")).toEqual([2]);
+
+    const overdose = createDemoPrescriptionCase(catalogue, "qua_lieu", today).items;
+    expect(overdose.map((item) => item.row.id)).toEqual([10]);
+    expect(dailyDose(overdose[0])).toBe(4);
+  });
+
+  test("duplicate-ingredient case gives both drugs the same INN so the client check fires", () => {
+    const [first, second] = createDemoPrescriptionCase(catalogue, "trung_hoat_chat", today).items;
+    expect(first.fields.hoatChatKe).toBe(second.fields.hoatChatKe);
+  });
+
+  test("prescription cases fall back to another pair or report what the catalogue lacks", () => {
+    const withCalcium = [...catalogue, { id: 99, ten: "Calcium D3", hamLuong: "500mg", donVi: "Viên" }];
+    expect(createDemoPrescriptionCase(withCalcium, "tuong_tac_luu_y", today).items.map((item) => item.row.id)).toEqual([14, 99]);
+
+    const noExpiry = createDemoPrescriptionCase(catalogue.map(({ hanSuDung, ...drug }) => drug), "het_han", today);
+    expect(noExpiry.items).toHaveLength(0);
+    expect(noExpiry.missing[0]).toMatch(/hết hạn/);
+  });
+
+  test("exam cases cover the contraindication, follow-up and missing-diagnosis stories", () => {
+    const diseases = [
+      { id: 4, ma: "B003", ten: "Loét dạ dày tá tràng" },
+      { id: 7, ma: "B033", ten: "Viêm xoang" },
+    ];
+    expect(createDemoExam(diseases, "loet_da_day").form.id_benh).toBe("4");
+    expect(createDemoExam([{ id: 7, ten: "Viêm xoang" }], "loet_da_day").disease).toBeNull();
+
+    const followUp = createDemoExam(diseases, "hen_kham", today).followUp;
+    expect(followUp).toMatchObject({ hinhThucDieuTri: "Hẹn khám", ngayHen: "2026-12-28", benhKemTheo: "Viêm xoang" });
+    expect(followUp.lyDoHen).toBeTruthy();
+
+    const missing = createDemoExam(diseases, "thieu_chan_doan").form;
+    expect(missing).toMatchObject({ chan_doan_cuoi: "", id_benh: "" });
+    expect(missing.ket_qua).toBeTruthy();
+  });
+
+  test("order cases pick the matching service and leave the CT diagnosis empty for the blocked case", () => {
+    const services = [
+      { id: 1, maDvkt: "CDHA-CT-NGUC", tenDvkt: "CT Scan ngực" },
+      { id: 2, maDvkt: "CDHA-CT-SO", tenDvkt: "CT Scan sọ não" },
+      { id: 3, maDvkt: "XN-MAU-TONGQUAT", tenDvkt: "Xét nghiệm máu tổng quát (CBC)" },
+    ];
+    expect(findDemoOrderService(services, "ct_so_nao").id).toBe(2);
+    expect(findDemoOrderService(services, "xet_nghiem").id).toBe(3);
+    expect(findDemoOrderService([], "ct_nguc")).toBeNull();
+    expect(createDemoClinicalOrder("CT Scan ngực", "ct_thieu")).toMatchObject({ chanDoanChiDinh: "" });
+    expect(createDemoClinicalOrder("Xét nghiệm máu", "xet_nghiem").chanDoanChiDinh).toBeTruthy();
+  });
+
+  test("abnormal result case gives a lesion on CT and values outside the range", () => {
+    expect(createDemoCtResult("CT Scan ngực", [], "bat_thuong").ct.ketLuanCt).toMatch(/viêm phổi/);
+    expect(Number(createDemoIndicatorValue("3.5", "5.5", true))).toBeGreaterThan(5.5);
+    expect(Number(createDemoIndicatorValue("3.5", null, true))).toBeLessThan(3.5);
   });
 
   test("indicator values stay inside the reference range", () => {

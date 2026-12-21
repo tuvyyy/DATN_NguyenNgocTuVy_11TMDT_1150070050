@@ -1,9 +1,10 @@
 // src/pages/bacsi/modals/ModalKeDonThuoc.jsx
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, X, Search, Shuffle } from "lucide-react";
+import { AlertTriangle, X, Search } from "lucide-react";
 import { toast } from "react-toastify";
 import Swal from "sweetalert2";
-import { createDemoPrescription } from "../../../utils/demoFill";
+import DemoCaseMenu from "../../../components/DemoCaseMenu";
+import { PRESCRIPTION_CASES, createDemoPrescriptionCase } from "../../../utils/demoFill";
 
 // ✅ Các API dùng cho modal (tùy file DonThuocApi.js của bạn)
 import {
@@ -188,7 +189,8 @@ export default function ModalKeDonThuoc({
   const duplicateIngredients = useMemo(() => {
     const groups = new Map();
     selectedList.forEach((item) => {
-      const key = String(item.hoatChat || item.ten || "").trim().toLowerCase();
+      // Catalogue ingredient first, then the INN the doctor entered, then the drug name.
+      const key = String(item.hoatChat || item.hoatChatKe || item.ten || "").trim().toLowerCase();
       if (!key) return;
       groups.set(key, [...(groups.get(key) || []), item.ten]);
     });
@@ -217,11 +219,11 @@ export default function ModalKeDonThuoc({
   };
 
   // Presentation shortcut: picks sample drugs with full dosing; the doctor still checks and saves.
-  const fillDemoPrescription = async () => {
+  const fillDemoPrescription = async (demoCase) => {
     if (saving || checking) return;
-    const demo = createDemoPrescription(thuocList);
+    const demo = createDemoPrescriptionCase(thuocList, demoCase.id);
     if (!demo.items.length) {
-      toast.warning("Danh mục thuốc chưa có thuốc phù hợp để kê mẫu. Vui lòng chọn thuốc thủ công.");
+      toast.warning(`Danh mục thuốc chưa có: ${demo.missing.join(", ")}. Không dựng được case "${demoCase.title}".`);
       return;
     }
     if (selectedList.length) {
@@ -244,7 +246,7 @@ export default function ModalKeDonThuoc({
     setSelectedMap(map);
     setGhiChuDon((old) => old.trim() || demo.ghiChu);
     setCheckResult(null);
-    toast.success("Đã kê đơn mẫu. Kiểm tra liều rồi bấm Đồng ý để lưu.");
+    toast.info(`${demoCase.title}: ${demoCase.expect}`, { autoClose: 6000 });
   };
 
   function createSelectedItem(row, id) {
@@ -322,6 +324,8 @@ export default function ModalKeDonThuoc({
       ...extra,canNangKe:extra.canNangKe?Number(extra.canNangKe):null,
       ghiChu: ghiChuDon,
       loiDan: ghiChuDon,
+      // Main diagnosis on screen, so disease contraindications are checked before the conclusion is saved.
+      idBenh: toInt(clinicalContext?.idBenhHienTai ?? clinicalContext?.idBenh, 0) || null,
       chiTiet,
     };
   };
@@ -763,15 +767,12 @@ export default function ModalKeDonThuoc({
 
           {/* Nút */}
           <div className="flex gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={fillDemoPrescription}
+            <DemoCaseMenu
+              label="Kê đơn mẫu"
+              cases={PRESCRIPTION_CASES}
+              onPick={fillDemoPrescription}
               disabled={saving || checking || loadingThuoc}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 text-sm font-semibold hover:bg-violet-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors shadow-sm"
-            >
-              <Shuffle className="w-4 h-4" aria-hidden="true" />
-              Kê đơn mẫu
-            </button>
+            />
             <button
               onClick={onClose}
               className="px-5 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 text-sm font-semibold hover:bg-slate-50 active:bg-slate-100 transition-colors shadow-sm"

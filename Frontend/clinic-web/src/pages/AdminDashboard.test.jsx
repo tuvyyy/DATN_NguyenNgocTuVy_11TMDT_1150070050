@@ -6,7 +6,7 @@ import { OperationsApi } from "../api/OperationsApi";
 
 jest.mock("react-router-dom", () => ({ Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a> }), { virtual: true });
 jest.mock("lucide-react", () => new Proxy({}, { get: (_, key) => key === "__esModule" ? true : () => null }), { virtual: true });
-jest.mock("../api/OperationsApi", () => ({ OperationsApi: { supportRequests: jest.fn() } }));
+jest.mock("../api/OperationsApi", () => ({ OperationsApi: { supportRequests: jest.fn(), health: jest.fn() } }));
 jest.mock("../api/BaoCaoApi", () => ({ getVisitAnalytics: jest.fn() }));
 
 beforeEach(() => {
@@ -14,6 +14,8 @@ beforeEach(() => {
   getVisitAnalytics.mockImplementation(async ({ toDate }) => ({
     validCount: 12, demoCount: 4, daily: [{ date: toDate, count: 12 }],
   }));
+  OperationsApi.health.mockReset();
+  OperationsApi.health.mockResolvedValue({ status: "online", database: "DACN" });
   OperationsApi.supportRequests.mockReset();
   OperationsApi.supportRequests.mockResolvedValue([
     ...Array.from({ length: 95 }, () => ({ status: "RESOLVED", priority: "URGENT" })),
@@ -50,11 +52,13 @@ test("overview offers a direct report link and groups all remaining actions by p
   expect(screen.getByRole("navigation", { name: "Truy cập nhanh" })).not.toBeNull();
 
   expect(system.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual([
-    "/admin/users", "/admin/roles", "/admin/logs",
+    "/admin/users", "/admin/roles", "/admin/logs", "/admin/chinh-sach",
   ]);
   expect(catalogs.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual([
-    "/admin/danh-muc-dv", "/admin/danh-muc-thuoc", "/admin/danh-muc-dvkt",
+    "/admin/danh-muc-dv", "/admin/danh-muc-thuoc", "/admin/danh-muc-dvkt", "/admin/du-bao",
   ]);
+  expect(overview.getByText("Hôm nay").nextElementSibling.querySelector(".sr-only").textContent).toBe("12");
+  expect((await screen.findByText("Hệ thống hoạt động")).closest(".ao-status").textContent).toContain("CSDL DACN");
   const support = within(screen.getByRole("region", { name: "Yêu cầu hỗ trợ" }));
   expect((await support.findByText("Yêu cầu mới")).nextElementSibling.querySelector(".sr-only").textContent).toBe("3");
   expect(support.getByText("Đang xử lý").nextElementSibling.querySelector(".sr-only").textContent).toBe("2");
@@ -67,11 +71,15 @@ test("overview offers a direct report link and groups all remaining actions by p
 test("a failed support request can be retried and recovered counts can be zero", async () => {
   OperationsApi.supportRequests.mockRejectedValueOnce(new Error("offline"));
   OperationsApi.supportRequests.mockResolvedValueOnce([]);
+  OperationsApi.health.mockRejectedValueOnce(new Error("offline"));
   render(<AdminDashboard />);
 
   const support = within(screen.getByRole("region", { name: "Yêu cầu hỗ trợ" }));
   await support.findByText(/Chưa tải được số yêu cầu hỗ trợ/);
+  expect(await screen.findByText("Mất kết nối máy chủ")).not.toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Làm mới" }));
+  expect(await screen.findByText("Hệ thống hoạt động")).not.toBeNull();
+  expect(getVisitAnalytics).toHaveBeenCalledTimes(2);
   expect(await support.findAllByText("0", { selector: ".sr-only" })).toHaveLength(3);
   expect(support.getByRole("link", { name: "Khẩn cấp chưa xong 0" }).classList.contains("ao-support-urgent")).toBe(false);
 });

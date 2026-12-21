@@ -21,7 +21,6 @@ import {
   Printer,
   RotateCcw,
   Save,
-  Shuffle,
   Stethoscope,
   Trash2,
   User,
@@ -46,7 +45,8 @@ import { deleteThuocInDon, apiDownloadDonThuocPDF } from "../../../api/DonThuocA
 import { exportPdfDVKT } from "../../../api/ThucHienDVKTApi";
 import { exportGiayKetLuanKhamPDF, exportPhieuChiDinhXetNghiemPDF, exportTomTatKhamPDF } from "../../../api/BacSiApi";
 import { formatAppointmentDate, formatAppointmentTime } from "../../../utils/appointmentTime";
-import { createDemoExam } from "../../../utils/demoFill";
+import DemoCaseMenu from "../../../components/DemoCaseMenu";
+import { EXAM_CASES, createDemoExam } from "../../../utils/demoFill";
 
 const lockedStatuses = new Set(["DA_KHAM", "CHO_THANH_TOAN", "DA_THANH_TOAN", "DA_HUY", "DA_DONG", "DONG"]);
 
@@ -440,7 +440,7 @@ export default function ResultForm({
   };
 
   // Presentation shortcut: fills the exam and conclusion fields; the doctor still reviews and saves.
-  const fillDemoExam = async () => {
+  const fillDemoExam = async (demoCase) => {
     if (!selected?.id) return;
     if (!canEdit) return toast.error(noInputPermissionMessage);
     if (readonly) return toast.error("Hồ sơ đã khóa, không thể điền mẫu!");
@@ -456,7 +456,11 @@ export default function ResultForm({
       if (!answer.isConfirmed) return;
     }
 
-    const demo = createDemoExam(benhOptions);
+    const demo = createDemoExam(benhOptions, demoCase.id);
+    if (demoCase.id === "loet_da_day" && !demo.disease) {
+      toast.warning("Danh mục bệnh chưa có Loét dạ dày tá tràng. Không dựng được case này.");
+      return;
+    }
     setForm((old) => ({ ...old, ...demo.form }));
     setFollowUpForm((old) => ({
       ...old,
@@ -468,8 +472,9 @@ export default function ResultForm({
       saved: false,
     }));
     setValidationErrors({});
-    if (demo.disease) {
-      toast.success("Đã điền kết quả khám mẫu. Kiểm tra lại rồi bấm Lưu kết luận.");
+    if (demoCase.id === "hen_kham") setActiveTab("ketluan");
+    if (demo.disease || demoCase.id === "thieu_chan_doan") {
+      toast.info(`${demoCase.title}: ${demoCase.expect}`, { autoClose: 6000 });
     } else {
       toast.warning("Đã điền kết quả khám mẫu nhưng chưa tải được danh mục bệnh. Vui lòng chọn mã bệnh chính.");
     }
@@ -1339,7 +1344,7 @@ export default function ResultForm({
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             <ActionButton icon={ClipboardList} label="Dịch vụ khám" onClick={onOpenExamServices} disabled={!selected?.id || examServiceLoading} compact />
             <ActionButton icon={Printer} label="Trung tâm in" onClick={openPrintCenter} disabled={!selected?.id || !canExport} tone="purple" compact />
-            <ActionButton icon={Shuffle} label="Điền khám mẫu" onClick={fillDemoExam} disabled={readonly || !selected?.id} tone="demo" compact />
+            <DemoCaseMenu label="Điền khám mẫu" cases={EXAM_CASES} onPick={fillDemoExam} disabled={readonly || !selected?.id} compact />
             <ActionButton icon={Save} label="Lưu kết luận & in" onClick={onSave} disabled={readonly} tone="green" compact prominent />
             <ActionButton icon={Ban} label="Hủy khám" onClick={onCancel} disabled={readonly || !canDelete} tone="red" compact />
             <ActionButton icon={RotateCcw} label="Mở lại" onClick={onReopen} disabled={!canReopenConclusion} tone="orange" compact />
@@ -1418,7 +1423,7 @@ export default function ResultForm({
                     idLanKham: selected.id,
                     idBenhNhan: selected.idBenhNhan,
                     idBacSi: selected.bacSi?.id || idBacSi,
-                    clinicalContext: selected,
+                    clinicalContext: { ...selected, idBenhHienTai: form.id_benh || selected?.idBenh || selected?.benh?.id || null },
                   });
                   setOpenKeDon(true);
                 }}
@@ -1952,7 +1957,6 @@ function ActionButton({ icon: Icon, label, onClick, disabled, tone = "blue", ful
     purple: "bg-purple-600 hover:bg-purple-700 text-white",
     red: "bg-red-600 hover:bg-red-700 text-white",
     orange: "bg-orange-500 hover:bg-orange-600 text-white",
-    demo: "border border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100",
   };
 
   return (
