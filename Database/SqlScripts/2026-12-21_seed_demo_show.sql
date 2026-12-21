@@ -20,8 +20,23 @@ WHERE n.hoat_dong=1 AND v.ten='KY_THUAT_VIEN' AND n.id NOT IN (5,6) ORDER BY n.i
 IF @room IS NULL OR @price IS NULL OR @tech IS NULL
     THROW 51001,'Missing room, CT price or technician',1;
 
-DECLARE @cases TABLE(code varchar(30) PRIMARY KEY, state varchar(20), patient bigint, record bigint);
-INSERT @cases(code,state) VALUES ('DEMO-SHOW-A','CHO_KHAM'),('DEMO-SHOW-B','DANG_KHAM'),('DEMO-SHOW-C','DA_TIEP_DON');
+-- Để các mốc tăng dần và cùng ngày ngay cả khi chạy sát nửa đêm.
+DECLARE @midnight datetime=CONVERT(date,@now), @start datetime=DATEADD(minute,-4,@now);
+IF @start<@midnight SET @start=@midnight;
+DECLARE @reason nvarchar(100)=N'Khám hô hấp';
+DECLARE @cases TABLE(
+    code varchar(30) PRIMARY KEY, state varchar(20), patient bigint, record bigint,
+    phone char(10) UNIQUE, identityNo char(12) UNIQUE, street nvarchar(100)
+);
+INSERT @cases(code,state,phone,identityNo,street) VALUES
+('DEMO-SHOW-A','CHO_KHAM',   '0900000001','079090000001',N'12 Đường Lê Lợi'),
+('DEMO-SHOW-B','DANG_KHAM',  '0900000002','079090000002',N'24 Đường Lê Lợi'),
+('DEMO-SHOW-C','DA_TIEP_DON','0900000003','079090000003',N'36 Đường Lê Lợi');
+
+IF EXISTS (SELECT 1 FROM dbo.benh_nhan b JOIN @cases s
+    ON b.cccd=s.identityNo OR b.so_dien_thoai=s.phone WHERE b.ma_bn<>s.code)
+    THROW 51008,'Demo identity or phone already assigned to another patient',1;
+
 INSERT dbo.benh_nhan(ma_bn,ho_ten,ngay_sinh,gioi_tinh,created_at)
 SELECT code,N'Bệnh nhân trình diễn '+RIGHT(code,1),'19900101',N'Nam',@now FROM @cases
 WHERE NOT EXISTS(SELECT 1 FROM dbo.benh_nhan WHERE ma_bn=code);
@@ -40,25 +55,84 @@ WHERE code IN ('DEMO-SHOW-A','DEMO-SHOW-B') AND NOT EXISTS
     (SELECT 1 FROM dbo.benh_nhan_di_ung_thuoc WHERE id_benh_nhan=s.patient AND id_thuoc=@penicillin);
 SELECT @changedAllergies AS allergies_updated,@@ROWCOUNT AS allergies_inserted;
 
-UPDATE b SET created_at=@now FROM dbo.benh_nhan b JOIN @cases s ON s.patient=b.id;
+-- ward.json: 7948, province.json: 12. Quận 1 là trường địa chỉ cũ của form.
+UPDATE b SET created_at=@start,updated_at=@now,ngay_sinh='19900101',
+    so_dien_thoai=s.phone,cccd=s.identityNo,dia_chi_duong=s.street,
+    dia_chi_xa=N'Phường Bến Thành',dia_chi_huyen=N'Quận 1',dia_chi_tinh=N'Hồ Chí Minh'
+FROM dbo.benh_nhan b JOIN @cases s ON s.patient=b.id;
 
 INSERT dbo.ho_so_benh_an(ma_hs,id_benh_nhan,ngay_tao,trang_thai,id_nguoi_tao)
 SELECT code,patient,@now,state,8 FROM @cases WHERE NOT EXISTS(SELECT 1 FROM dbo.ho_so_benh_an WHERE ma_hs=code);
 UPDATE s SET record=h.id FROM @cases s JOIN dbo.ho_so_benh_an h ON h.ma_hs=s.code AND h.id_benh_nhan=s.patient;
 IF EXISTS(SELECT 1 FROM @cases WHERE record IS NULL) THROW 51002,'Record code collision',1;
-UPDATE h SET ngay_tao=@now,trang_thai=s.state,id_khu_tiep_don=@area,id_quay_tiep_don=@counter,UpdatedAt=@now
+-- TiepDonV2Controller.DeserializeEncounterMeta đọc cả hồ sơ chưa có lượt khám.
+UPDATE h SET ngay_tao=@start,trang_thai=s.state,id_khu_tiep_don=@area,id_quay_tiep_don=@counter,
+    id_nguoi_tao=8,UpdatedAt=@now,ghi_chu=N'[RECEPTION_META]'+(
+        SELECT k.id AS [receptionArea.idKhu],k.ma_khu AS [receptionArea.maKhu],
+            k.ten_khu AS [receptionArea.tenKhu],q.id AS [receptionArea.idQuay],
+            q.ma_quay AS [receptionArea.maQuay],q.ten_quay AS [receptionArea.tenQuay],
+            N'Trực tiếp' AS sourceType,N'Khám mới' AS visitType,@reason AS reasonForVisit,
+            N'Thường' AS priority,N'Tự phí' AS paymentObject,
+            CASE WHEN s.code IN ('DEMO-SHOW-A','DEMO-SHOW-B') THEN @allergy END AS [quickScreening.diUngThuoc],
+            JSON_QUERY(N'[]') AS [quickScreening.trieuChungNguyHiem]
+        FROM dbo.khu_tiep_don k JOIN dbo.quay_tiep_don q ON q.id_khu_tiep_don=k.id
+        WHERE k.id=@area AND q.id=@counter FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
 FROM dbo.ho_so_benh_an h JOIN @cases s ON s.record=h.id;
 
 INSERT dbo.lan_kham(id_ho_so,id_benh_nhan,trang_thai)
 SELECT record,patient,state FROM @cases WHERE state<>'DA_TIEP_DON'
 AND NOT EXISTS(SELECT 1 FROM dbo.lan_kham WHERE id_ho_so=record);
 UPDATE l SET id_phong=@room,id_bac_si=CASE WHEN state='DANG_KHAM' THEN 5 END,
-    id_tiep_don=8,trang_thai=state,created_at=@now,updated_at=@now,ly_do=N'Khám hô hấp',
+    id_tiep_don=8,trang_thai=state,created_at=@start,updated_at=@now,ly_do=@reason,
     thoi_gian_bat_dau=CASE WHEN state='DANG_KHAM' THEN @now END,thoi_gian_ket_thuc=NULL,
     id_benh=NULL,chan_doan_cuoi=NULL,ket_qua_kham=NULL,huong_xu_tri=NULL
 FROM dbo.lan_kham l JOIN @cases s ON s.record=l.id_ho_so AND s.patient=l.id_benh_nhan
 WHERE state<>'DA_TIEP_DON';
 IF @@ROWCOUNT<>2 THROW 51003,'Expected exactly two demo visits',1;
+
+DECLARE @demoVisits TABLE(record bigint PRIMARY KEY, visit bigint UNIQUE, vital bigint);
+INSERT @demoVisits(record,visit,vital)
+SELECT s.record,l.id,sh.Id
+FROM @cases s JOIN dbo.lan_kham l ON l.id_ho_so=s.record AND l.id_benh_nhan=s.patient
+OUTER APPLY (SELECT TOP (1) v.Id FROM dbo.SinhHieu v WHERE v.IdLanKham=l.id ORDER BY v.Id) sh
+WHERE s.code IN ('DEMO-SHOW-A','DEMO-SHOW-B');
+
+-- Dùng lại lần đo đầu tiên khi seed lại, không thêm bản đo trùng.
+DECLARE @measured datetime=DATEADD(minute,2,@start);
+DECLARE @newVitals TABLE(visit bigint PRIMARY KEY,vital bigint);
+INSERT dbo.SinhHieu(IdLanKham,NhietDo,HuyetApTamThu,HuyetApTamTruong,NhipTim,NhipTho,SpO2,CanNang,ChieuCao,ThoiGianDo)
+OUTPUT inserted.IdLanKham,inserted.Id INTO @newVitals
+SELECT visit,36.8,120,80,75,18,98,65,170,@measured FROM @demoVisits WHERE vital IS NULL;
+UPDATE v SET NhietDo=36.8,HuyetApTamThu=120,HuyetApTamTruong=80,NhipTim=75,
+    NhipTho=18,SpO2=98,CanNang=65,ChieuCao=170,ThoiGianDo=@measured
+FROM dbo.SinhHieu v JOIN @demoVisits d ON d.vital=v.Id;
+UPDATE d SET vital=n.vital FROM @demoVisits d JOIN @newVitals n ON n.visit=d.visit;
+UPDATE l SET IdSinhHieu=d.vital FROM dbo.lan_kham l JOIN @demoVisits d ON d.visit=l.id
+WHERE d.vital IS NOT NULL;
+IF @@ROWCOUNT<>2 THROW 51009,'Expected initial vital signs for A and B',1;
+
+DELETE t FROM dbo.tiepdon_trangthai_logs t JOIN @cases s ON s.record=t.id_ho_so;
+-- C chỉ có một mốc tạo hồ sơ. A/B theo hai bước của SaveEncounter.
+INSERT dbo.tiepdon_trangthai_logs(id_ho_so,from_trang_thai,to_trang_thai,action,note,id_nguoi_dung,created_at,metadata)
+SELECT s.record,NULL,CASE WHEN s.code='DEMO-SHOW-C' THEN 'DA_TIEP_DON' ELSE 'MOI_TAO' END,
+    'ENCOUNTER_CREATED',N'Tạo hồ sơ lượt khám mới từ tiếp đón.',8,@start,NULL FROM @cases s
+UNION ALL
+SELECT record,'MOI_TAO','DA_TIEP_DON','RECEPTION_COMPLETED',N'Hoàn tất nhập thông tin tiếp đón.',
+    8,DATEADD(minute,1,@start),NULL FROM @demoVisits
+UNION ALL
+SELECT d.record,'DA_TIEP_DON','DA_TIEP_DON','VITALS_CAPTURED',N'Nhập sinh hiệu ban đầu tại quầy tiếp đón.',
+    8,@measured,(SELECT v.NhietDo,v.NhipTim,v.SpO2,v.HuyetApTamThu,v.HuyetApTamTruong
+        FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+FROM @demoVisits d JOIN dbo.SinhHieu v ON v.Id=d.vital
+UNION ALL
+SELECT d.record,'DA_TIEP_DON','CHO_KHAM','QUEUE_ROOM_ASSIGNED',N'Chuyển đến '+p.ten_phong+N'.',
+    8,DATEADD(minute,3,@start),(SELECT d.visit AS idLanKham,p.id AS idPhong,p.ten_phong AS tenPhong
+        FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
+FROM @demoVisits d JOIN dbo.phong_kham p ON p.id=@room
+UNION ALL
+SELECT record,'CHO_KHAM','DANG_KHAM','DOCTOR_START_EXAM',N'Bác sĩ bắt đầu khám.',
+    5,DATEADD(minute,4,@start),NULL FROM @cases WHERE code='DEMO-SHOW-B';
+IF @@ROWCOUNT<>10 THROW 51010,'Unexpected demo timeline',1;
 
 DECLARE @patient bigint,@visit bigint,@bill bigint,@orderId bigint;
 SELECT @patient=patient,@visit=l.id FROM @cases s JOIN dbo.lan_kham l ON l.id_ho_so=s.record WHERE code='DEMO-SHOW-B';
