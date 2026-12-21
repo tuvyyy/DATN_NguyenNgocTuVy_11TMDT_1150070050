@@ -1,5 +1,5 @@
 import CtReview from "./components/CtReview";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 
 import MainLayout from "../../layouts/MainLayout";
@@ -10,12 +10,12 @@ import {
   fetchHomNayList,
   fetchDaKhamList,
   fetchLichSuKham,
-  fetchPhongBacSi,
   fetchLanKhamDetail,
   handleStartLanKham,
   fetchDonTheoLanKham,
 } from "../../controllers/BacSiController";
 
+import { ensureOk, getChoKham, getPhongCuaNguoiDung } from "../../api/BacSiApi";
 import PatientList from "./components/PatientList";
 import ResultForm from "./components/ResultForm";
 import LichSuKham from "./components/LichSuKham";
@@ -117,16 +117,155 @@ function latestRowsByPatient(rows) {
 export default function BacSi() {
   const user = getCurrentUser();
   const idBacSi = Number(user.id);
-  const [idPhong, setIdPhong] = useState(null);
   const permission = usePermission("KHAM_BENH");
 
+  const [phongList, setPhongList] = useState([]);
+  const [loadingRooms, setLoadingRooms] = useState(true);
+  const [roomError, setRoomError] = useState(false);
+  const [checkingRooms, setCheckingRooms] = useState(false);
+  const [idPhong, setIdPhong] = useState(null);
+  const currentRoom = useRef(null);
+  const request = useRef(null);
+
+  const chooseRoom = useCallback((room) => {
+    currentRoom.current = room;
+    setIdPhong(room?.idPhong ?? null);
+  }, []);
+
+  const refreshRooms = useCallback(async () => {
+    if (!idBacSi) return;
+    const version = Symbol();
+    request.current = version;
+    setCheckingRooms(true);
+    try {
+      const rooms = ensureOk(await getPhongCuaNguoiDung(idBacSi));
+      if (request.current !== version) return;
+      if (!Array.isArray(rooms)) throw new Error("Invalid room list");
+      const list = rooms.map(normalizeRoom).filter(Boolean);
+      const previous = currentRoom.current;
+      const preferred = previous?.idPhong ?? Number(user.idPhong);
+      const match = list.find((room) => room.idPhong === preferred);
+      const next = match ?? list[0] ?? null;
+      if (preferred && !match && next) {
+        const from = previous?.maPhong || previous?.tenPhong || "#" + preferred;
+        toast.info(`Phòng ${from} không còn trong phạm vi, đã chuyển sang ${next.maPhong || next.tenPhong}`);
+      }
+      setRoomError(false);
+      setPhongList(list);
+      chooseRoom(next);
+    } catch {
+      if (request.current !== version) return;
+      setRoomError(true);
+      toast.error("Không tải được phạm vi phòng. Vui lòng thử lại.");
+    } finally {
+      if (request.current === version) {
+        setLoadingRooms(false);
+        setCheckingRooms(false);
+      }
+    }
+  }, [chooseRoom, idBacSi, user.idPhong]);
+
+  useEffect(() => {
+    refreshRooms();
+    let timer;
+    const onReturn = () => {
+      clearTimeout(timer);
+      if (!document.hidden) timer = setTimeout(refreshRooms, 350);
+    };
+    window.addEventListener("focus", onReturn);
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      request.current = null;
+      clearTimeout(timer);
+      window.removeEventListener("focus", onReturn);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, [refreshRooms]);
+
+  if (!idBacSi) {
+    return (
+      <MainLayout>
+        <div className="p-8 text-center text-red-600 font-semibold">
+          Không xác định bác sĩ. Vui lòng đăng nhập lại.
+        </div>
+      </MainLayout>
+    );
+  }
+
+  if (permission.loading) {
+    return (
+      <MainLayout>
+        <div className="p-8 text-center text-slate-600 font-semibold">Đang kiểm tra quyền...</div>
+      </MainLayout>
+    );
+  }
+
+  if (!permission.canView) {
+    return (
+      <MainLayout>
+        <div className="p-8 text-center text-red-600 font-semibold">
+          Bạn không có quyền truy cập trang bác sĩ.
+        </div>
+      </MainLayout>
+    );
+  }
+
+  if (loadingRooms) {
+    return (
+      <MainLayout>
+        <div className="p-8 text-center text-slate-600 font-semibold">Đang tải phạm vi phòng...</div>
+      </MainLayout>
+    );
+  }
+
+  if (!phongList.length) {
+    return (
+      <MainLayout
+        headerContext={{
+          title: `${user.hoTen || user.tenDangNhap || "Người dùng"} | Chưa phân phòng`,
+          subtitle: "Có quyền xem màn khám, nhưng chưa có phạm vi dữ liệu.",
+        }}
+      >
+        <div className="flex h-full min-h-[60vh] items-center justify-center bg-slate-100 p-6">
+          <div className="max-w-xl rounded-lg border border-amber-200 bg-white p-6 text-center shadow-sm">
+            <div className="text-lg font-bold text-slate-800">{roomError ? "Không tải được danh sách phòng" : "Tài khoản chưa được phân khoa/phòng"}</div>
+            <p className="mt-2 text-sm text-slate-600">
+              {roomError ? "Kiểm tra kết nối rồi thử lại." : "Vui lòng liên hệ quản trị để được phân phòng khám."}
+            </p>
+            <button type="button" disabled={checkingRooms} onClick={refreshRooms}
+              className="mt-4 rounded-md bg-sky-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+              {checkingRooms ? "Đang tải" : "Làm mới"}
+            </button>
+          </div>
+        </div>
+      </MainLayout>
+    );
+  }
+
+  // Đổi phòng sẽ đóng hồ sơ, hộp thoại và bỏ các phản hồi thuộc phòng cũ.
+  return (
+    <RoomWorkspace
+      key={idPhong}
+      user={user}
+      idBacSi={idBacSi}
+      idPhong={idPhong}
+      permission={permission}
+      phongList={phongList}
+      chooseRoom={chooseRoom}
+      refreshRooms={refreshRooms}
+      checkingRooms={checkingRooms}
+    />
+  );
+}
+
+function RoomWorkspace({ user, idBacSi, idPhong, permission, phongList, chooseRoom, refreshRooms, checkingRooms }) {
+  const phong = phongList.find((room) => room.idPhong === idPhong);
+  const [waiting, setWaiting] = useState({});
+  const listRequest = useRef(0);
   const [listChoKham, setListChoKham] = useState([]);
   const [listHomNay, setListHomNay] = useState([]);
   const [listDaKham, setListDaKham] = useState([]);
   const [lichSu, setLichSu] = useState([]);
-  const [phong, setPhong] = useState(null);
-  const [phongList, setPhongList] = useState([]);
-  const [loadingRooms, setLoadingRooms] = useState(true);
   const [selected, setSelected] = useState(null);
   const [filter, setFilter] = useState("CHO_KHAM");
   const [openKeDon, setOpenKeDon] = useState(false);
@@ -137,22 +276,19 @@ export default function BacSi() {
   const [refreshing, setRefreshing] = useState(false);
 
   const refreshLists = useCallback(async () => {
-    if (!idPhong || !idBacSi) {
-      setListChoKham([]);
-      setListHomNay([]);
-      setListDaKham([]);
-      return;
-    }
-
+    const version = ++listRequest.current;
+    const apply = (setter) => (rows) => {
+      if (version === listRequest.current) setter(rows);
+    };
     setRefreshing(true);
     try {
       await Promise.all([
-        fetchChoKhamList(idBacSi, idPhong, setListChoKham),
-        fetchHomNayList(idBacSi, idPhong, setListHomNay),
-        fetchDaKhamList(idBacSi, idPhong, setListDaKham),
+        fetchChoKhamList(idBacSi, idPhong, apply(setListChoKham)),
+        fetchHomNayList(idBacSi, idPhong, apply(setListHomNay)),
+        fetchDaKhamList(idBacSi, idPhong, apply(setListDaKham)),
       ]);
     } finally {
-      setRefreshing(false);
+      if (version === listRequest.current) setRefreshing(false);
     }
   }, [idBacSi, idPhong]);
 
@@ -234,44 +370,22 @@ export default function BacSi() {
     setOpenChiDinh(true);
   }
 
-  function handleRoomChange(nextId) {
-    const roomId = Number(nextId);
-    setIdPhong(roomId || null);
-    setSelected(null);
-    setLichSu([]);
-    setDonThuoc(null);
-    setListChoKham([]);
-    setListHomNay([]);
-    setListDaKham([]);
-  }
-
-  useEffect(() => {
-    if (!idBacSi) {
-      setLoadingRooms(false);
-      return;
-    }
-
-    setLoadingRooms(true);
-    fetchPhongBacSi(idBacSi, (rooms) => {
-      const list = (Array.isArray(rooms) ? rooms : [rooms]).map(normalizeRoom).filter(Boolean);
-      const defaultRoomId = Number(user.idPhong);
-      const selectedRoom = list.find((item) => item.idPhong === defaultRoomId) || list[0] || null;
-
-      setPhongList(list);
-      setPhong(selectedRoom);
-      setIdPhong(selectedRoom?.idPhong || null);
-      setLoadingRooms(false);
-    });
-  }, [idBacSi, user.idPhong]);
-
-  useEffect(() => {
-    const selectedRoom = phongList.find((item) => item.idPhong === Number(idPhong)) || null;
-    if (selectedRoom) setPhong(selectedRoom);
-  }, [idPhong, phongList]);
-
   useEffect(() => {
     refreshLists();
-  }, [refreshLists]);
+    let cancelled = false;
+    setWaiting({});
+    phongList.filter((room) => room.idPhong !== idPhong).forEach(async (room) => {
+      try {
+        const rows = ensureOk(await getChoKham({ idBacSi, idPhong: room.idPhong }));
+        if (!cancelled && Array.isArray(rows)) {
+          setWaiting((old) => ({ ...old, [room.idPhong]: uniqueRows(rows).length }));
+        }
+      } catch {
+        // Không hiển thị số 0 giả khi chưa tải được phòng khác.
+      }
+    });
+    return () => { cancelled = true; };
+  }, [refreshLists, phongList, idBacSi, idPhong]);
 
   useEffect(() => {
     const handler = () => refreshLists();
@@ -306,63 +420,6 @@ export default function BacSi() {
     daKham: latestRowsByPatient(listDaKham).length,
   };
 
-  if (!idBacSi) {
-    return (
-      <MainLayout>
-        <div className="p-8 text-center text-red-600 font-semibold">
-          Không xác định bác sĩ. Vui lòng đăng nhập lại.
-        </div>
-      </MainLayout>
-    );
-  }
-
-  if (permission.loading) {
-    return (
-      <MainLayout>
-        <div className="p-8 text-center text-slate-600 font-semibold">Đang kiểm tra quyền...</div>
-      </MainLayout>
-    );
-  }
-
-  if (!permission.canView) {
-    return (
-      <MainLayout>
-        <div className="p-8 text-center text-red-600 font-semibold">
-          Bạn không có quyền truy cập trang bác sĩ.
-        </div>
-      </MainLayout>
-    );
-  }
-
-  if (loadingRooms) {
-    return (
-      <MainLayout>
-        <div className="p-8 text-center text-slate-600 font-semibold">Đang tải phạm vi phòng...</div>
-      </MainLayout>
-    );
-  }
-
-  if (!phongList.length) {
-    return (
-      <MainLayout
-        headerContext={{
-          title: `${user.hoTen || user.tenDangNhap || "Người dùng"} | Chưa phân phòng`,
-          subtitle: "Có quyền xem màn khám, nhưng chưa có phạm vi dữ liệu.",
-        }}
-      >
-        <div className="flex h-full min-h-[60vh] items-center justify-center bg-slate-100 p-6">
-          <div className="max-w-xl rounded-lg border border-amber-200 bg-white p-6 text-center shadow-sm">
-            <div className="text-lg font-bold text-slate-800">Tài khoản chưa được phân khoa/phòng</div>
-            <p className="mt-2 text-sm text-slate-600">
-              Vui lòng vào Quản trị phân quyền để cấp phạm vi phòng cho người dùng này. Sau khi được cấp,
-              danh sách chờ khám và lịch sử trong phòng sẽ hiển thị theo đúng phạm vi.
-            </p>
-          </div>
-        </div>
-      </MainLayout>
-    );
-  }
-
   return (
     <MainLayout
       headerContext={{
@@ -378,12 +435,14 @@ export default function BacSi() {
           <span className="text-sm font-bold text-slate-700">Phòng làm việc</span>
           <select
             value={idPhong || ""}
-            onChange={(event) => handleRoomChange(event.target.value)}
+            aria-label="Phòng làm việc"
+            onChange={(event) => chooseRoom(phongList.find((room) => room.idPhong === Number(event.target.value)))}
             className="min-w-[220px] rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
           >
             {phongList.map((item) => (
               <option key={item.idPhong} value={item.idPhong}>
                 {[item.maPhong, item.tenPhong, item.khoa].filter(Boolean).join(" - ")}
+                {" · "}{item.idPhong === idPhong ? counts.choKham : waiting[item.idPhong] ?? "…"} chờ
               </option>
             ))}
           </select>
@@ -401,8 +460,8 @@ export default function BacSi() {
             onSelect={handleSelectPatient}
             counts={counts}
             loadingId={selectingId}
-            refreshing={refreshing}
-            onRefresh={refreshLists}
+            refreshing={checkingRooms || refreshing}
+            onRefresh={refreshRooms}
           />
 
           <div className="flex min-h-0 flex-1 min-w-0 flex-col">

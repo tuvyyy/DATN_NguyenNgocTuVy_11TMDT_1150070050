@@ -48,6 +48,8 @@ Chỉ dùng **DACN** trên `lpc:.\SQLEXPRESS`. Chạy các lệnh PowerShell t�
 | KTV | `shot_ktv` | Nhận DVKT đã thu của A và gửi kết quả CT của B sau xác nhận. |
 | Quản trị | `admin@example.com` | Kiểm tra chính sách. |
 
+Đổi phạm vi phòng xong, bác sĩ bấm Làm mới để cập nhật.
+
 ## Kịch bản trình diễn
 
 Dùng dữ liệu giả lập trên DACN. Kiểm tra các đơn trước khi lưu, mỗi lần chỉ chọn một tình huống. Chạy ca vượt liều trước khi chọn bệnh B003 để tránh đồng thời nhận lỗi chống chỉ định. Với ca chống chỉ định, chọn bệnh ở màn hình Khám rồi mở kê đơn khi lượt khám vẫn đang mở.

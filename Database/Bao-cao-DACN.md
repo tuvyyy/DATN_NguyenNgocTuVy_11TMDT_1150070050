@@ -185,3 +185,42 @@ DACN_V75_DEMO_CT01
 - Ngừng 11 mã trùng trong 10 nhóm cùng khu. Danh sách phân quyền còn 18 phòng hoạt động, 18 tên riêng. Giữ PK02 cho Ngoại thần kinh và PK014 cho Dinh dưỡng.
 - Đã có đủ phân công tương ứng ở phòng giữ lại. Xóa 13 liên kết phân công dư. Không sửa lịch hẹn, lượt khám hoặc nhật ký. Giữ 2.688 lượt đã khám ở PK001 và PK003. Không có lượt đang mở tại phòng ngừng dùng.
 - Chuyển liên kết phòng cho 13 dịch vụ và 13 dòng giá theo chuyên khoa, giữ nguyên đơn giá. Cả 18 phòng còn hoạt động đều có dịch vụ kèm giá. DV15 Ngoại Tiết Niệu vẫn liên kết với PK15 đã ngừng dùng vì chưa có phòng Ngoại Tiết Niệu tương ứng.
+
+## Cập nhật phạm vi bác sĩ và hàng chờ ngày 21/12/2026
+
+Dùng `SqlScripts/2026-12-21_gop_phong_trung.sql` thay cho script hợp nhất trước đó. Điểm thay đổi là giữ PK003 thay vì PK03. Trước khi chạy, PK003 có 24 lượt đã khám, PK03 có 3 lượt chờ. Chín nhóm khác đã được hợp nhất đúng mã đích ở lần trước.
+
+Đã sao lưu DACN bằng COPY_ONLY, CHECKSUM và chạy RESTORE VERIFYONLY thành công trước từng thao tác trong thư mục backup của SQL Server.
+
+| Thao tác | Tệp sao lưu |
+| --- | --- |
+| Gộp phòng | `DACN_20261221_115438_951.bak` |
+| Kiểm tra chạy lại | `DACN_20261221_115443_474.bak` |
+| Seed A/B/C | `DACN_20261221_115443_762.bak` |
+
+Số dòng chuyển trong lần chạy đầu của script mới
+
+| Chuyên khoa | Giữ | Tắt | Lượt chuyển | Bác sĩ gán lại |
+| --- | --- | --- | ---: | ---: |
+| Da Liễu | PK07 | PK006 | 0 | 0 |
+| Dinh Dưỡng | PK014 | PK15 | 0 | 0 |
+| Hô Hấp | PK11 | PK008 | 0 | 0 |
+| Ngoại thần kinh | PK02 | PK001 | 0 | 0 |
+| Nhi | PK13 | PK011 | 0 | 0 |
+| Răng Hàm Mặt | PK04 | PK005 | 0 | 0 |
+| Sản Phụ khoa | PK05 | PK06, PK010 | 0 | 0 |
+| Tai Mũi Họng | PK003 | PK03 | 3 | 1 |
+| Tiêu Hóa | PK12 | PK009 | 0 | 0 |
+| Tim Mạch | PK10 | PK007 | 0 | 0 |
+
+- `phong_kham` bật 1, tắt 1. `lan_kham` chuyển 3. `bac_si_phong` thêm 1, bỏ 1. `dat_lich` chuyển 0. `dich_vu` và `dich_vu_gia` mỗi bảng chuyển 2 liên kết, không đổi tiền. Cả 10 phòng đích đều có giá hiện hành. Lần chạy lại tác động 0 dòng ở tất cả bảng.
+- Không xóa phòng hay đổi lịch sử. PK001 giữ 2.664 lượt đã khám, PK003 giữ 24 lượt đã khám và nhận 3 lượt chờ. Giữ nguyên `kham_benh_audit_logs`. `dvkt_phong` tham chiếu phòng thực hiện. Không có `nguoi_dung.id_phong`. Không có API tạo/sửa phòng khám trong backend hiện tại để bổ sung HTTP 409.
+- Truy vấn nhóm theo `id_khu_tiep_don, LOWER(ten_phong)` với `hoat_dong=1` và `HAVING COUNT(*) > 1` trả **0 nhóm**. Không còn phân công tại 11 mã tắt.
+- Sau seed, DEMO-SHOW-A/B ở PK02. Lượt 84298, hồ sơ HS-20261221-000001 vẫn CHO_KHAM tại PK014. Doctor1 có cả hai phòng. SQL đối chiếu tại thời điểm kiểm tra ghi nhận PK014 có 2 lượt chờ, PK02 có 1.
+- Màn bác sĩ kiểm tra lại phạm vi khi bấm Làm mới hoặc quay lại tab, gộp sự kiện trong 350 ms. Nếu phòng còn hợp lệ thì giữ lựa chọn. Khi phòng bị thu hồi, chuyển sang phòng hợp lệ đầu tiên và đóng hồ sơ cũ. Số chờ lấy từ API cho-kham hiện có.
+
+### Kết quả kiểm thử sau gộp
+
+- Jest CRA đạt 105/105 trong 17 bộ. ESLint BacSi.jsx đạt với `--max-warnings 0`. CRA production build thành công với cảnh báo.
+- Mô phỏng React bằng jsdom với API giả lập đạt các tình huống phòng mặc định cũ, số chờ, đổi phòng thủ công, làm mới, gộp focus và visibilitychange, thu hồi phòng kèm toast, mất toàn bộ phòng và cấp lại. Chưa kiểm tra bằng phiên đăng nhập thật của doctor1.
+- `ClinicWorkflow.Checks --local-results` đạt 306/306. Không còn DACN_E2E_* sau kiểm thử. `--dacn-prescriptions` đạt 14/14 lần đối chiếu validator trên DACN, gồm cả hai hàm lượng Ibuprofen cho ba ID bệnh B003. Không có token để đối chiếu thêm HTTP trên DACN.
