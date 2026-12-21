@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Swal from "sweetalert2";
-import { User, Hash, Activity, FileText } from "lucide-react";
+import { User, Hash, Activity, FileText, Shuffle } from "lucide-react";
+import { createDemoCtResult, createDemoIndicatorValue } from "../../../utils/demoFill";
 import { fetchFullKetQua, saveKetQuaChiTiet, saveKetQuaTong } from "../../../api/ThucHienDVKTApi";
 import { ThucHienDVKTController } from "../../../controllers/ThucHienDVKTController";
 
@@ -75,6 +76,29 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
           ? { ...item, value, assessment: evaluateValue(value, item.minimum, item.maximum) }
           : item
       )
+    );
+  };
+
+  // Presentation shortcut: fills the result fields; the technician still reviews and saves.
+  const fillDemoResult = () => {
+    if (ct) {
+      const demo = createDemoCtResult(info?.tenDvkt || chiDinh?.tenDvkt, doctors);
+      setCt((old) => ({ ...old, ...demo.ct, bacSiDocId: old?.bacSiDocId || demo.ct.bacSiDocId }));
+      setSummary(demo.summary);
+      if (!doctors.length) {
+        Swal.fire("Chưa có bác sĩ đọc CT", "Đã điền kết quả mẫu, nhưng hệ thống chưa cấu hình bác sĩ đọc CT nên chưa chọn được bác sĩ.", "warning");
+      }
+      return;
+    }
+    if (!indicators.length) {
+      setSummary("Kết quả trong giới hạn bình thường.");
+      return;
+    }
+    setIndicators((current) =>
+      current.map((item) => {
+        const value = createDemoIndicatorValue(item.minimum, item.maximum);
+        return { ...item, value, assessment: evaluateValue(value, item.minimum, item.maximum) };
+      })
     );
   };
 
@@ -263,6 +287,15 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
             className="rounded-lg border border-[#0077B6]/25 bg-white px-4 py-2.5 text-sm font-bold text-[#0077B6] shadow-sm hover:bg-[#0077B6]/5 hover:border-[#0077B6]/40 transition-all duration-150 hover:-translate-y-[0.5px] active:translate-y-0 disabled:opacity-40 disabled:cursor-not-allowed disabled:-translate-y-0 disabled:shadow-none"
           >
             Xem PDF kết quả
+          </button>
+          <button
+            type="button"
+            onClick={fillDemoResult}
+            disabled={loading || saving || !orderId}
+            className="ml-auto mr-3 inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-4 py-2.5 text-sm font-bold text-violet-700 hover:bg-violet-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Shuffle size={15} aria-hidden="true" />
+            Điền kết quả mẫu
           </button>
           <button
             type="button"

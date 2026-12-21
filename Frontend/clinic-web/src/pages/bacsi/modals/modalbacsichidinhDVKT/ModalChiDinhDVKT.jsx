@@ -1,6 +1,7 @@
 import Swal from "sweetalert2";
 import React, { useEffect, useState } from "react";
-import { Activity } from "lucide-react";
+import { Activity, Shuffle } from "lucide-react";
+import { createDemoClinicalOrder } from "../../../../utils/demoFill";
 import ModalDVKTFilter from "./ModalChiDinhDVKTFilter";
 import ModalDVKTList from "./ModalChiDinhDVKTList";
 import ModalDVKTSelected from "./ModalChiDinhDVKTSelected";
@@ -45,6 +46,29 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
   function toggleSelect(item) {
     const exists = selected.find((x) => x.id === item.id);
     setSelected(exists ? selected.filter((x) => x.id !== item.id) : [...selected, { ...item, soLuong: 1 }]);
+  }
+
+  // Presentation shortcut: selects a CT service if none is chosen and fills the required order fields.
+  function fillDemoOrder() {
+    let targets = selected;
+    if (!targets.length) {
+      const ct = dsDVKT.find((dv) => /^CDHA-CT-/i.test(dv.maDvkt || ""));
+      if (!ct) {
+        Swal.fire("Chưa có dịch vụ CT", "Danh mục chưa có dịch vụ chụp CT đang hoạt động. Vui lòng chọn dịch vụ thủ công.", "info");
+        return;
+      }
+      targets = [{ ...ct, soLuong: 1 }];
+      setSelected(targets);
+    }
+    setOrderFields((old) => {
+      const next = { ...old };
+      targets.forEach((dv) => {
+        next[dv.id] = { ...createDemoClinicalOrder(dv.tenDvkt), ...Object.fromEntries(
+          Object.entries(old[dv.id] || {}).filter(([, value]) => String(value || "").trim())
+        ) };
+      });
+      return next;
+    });
   }
 
   function updateSoLuong(id, sl) {
@@ -188,6 +212,15 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
         </div>
 
         <div className="shrink-0 border-t border-slate-200 p-4 bg-slate-50 flex justify-end gap-3">
+          <button
+            type="button"
+            onClick={fillDemoOrder}
+            disabled={loading}
+            className="mr-auto inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-violet-200 bg-violet-50 text-sm font-bold text-violet-700 hover:bg-violet-100 disabled:opacity-60 disabled:cursor-not-allowed transition-all duration-200"
+          >
+            <Shuffle size={15} aria-hidden="true" />
+            Chỉ định CT mẫu
+          </button>
           <button
             onClick={() => onClose(false)}
             className="px-4 py-2 border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-350 rounded-lg text-sm font-bold text-slate-700 transition-all duration-200 hover:-translate-y-[1px]"
