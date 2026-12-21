@@ -1,7 +1,9 @@
 // src/pages/bacsi/modals/ModalKeDonThuoc.jsx
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, X, Search } from "lucide-react";
+import { AlertTriangle, X, Search, Shuffle } from "lucide-react";
 import { toast } from "react-toastify";
+import Swal from "sweetalert2";
+import { createDemoPrescription } from "../../../utils/demoFill";
 
 // ✅ Các API dùng cho modal (tùy file DonThuocApi.js của bạn)
 import {
@@ -208,7 +210,45 @@ export default function ModalKeDonThuoc({
       if (clone[id]) {
         delete clone[id];
       } else {
-        clone[id] = {
+        clone[id] = createSelectedItem(row, id);
+      }
+      return clone;
+    });
+  };
+
+  // Presentation shortcut: picks sample drugs with full dosing; the doctor still checks and saves.
+  const fillDemoPrescription = async () => {
+    if (saving || checking) return;
+    const demo = createDemoPrescription(thuocList);
+    if (!demo.items.length) {
+      toast.warning("Danh mục thuốc chưa có thuốc phù hợp để kê mẫu. Vui lòng chọn thuốc thủ công.");
+      return;
+    }
+    if (selectedList.length) {
+      const answer = await Swal.fire({
+        icon: "question",
+        title: "Thay các thuốc đang chọn bằng đơn mẫu?",
+        showCancelButton: true,
+        confirmButtonText: "Kê đơn mẫu",
+        cancelButtonText: "Giữ nguyên",
+        confirmButtonColor: "#7c3aed",
+      });
+      if (!answer.isConfirmed) return;
+    }
+
+    const map = {};
+    demo.items.forEach(({ row, fields }) => {
+      const id = row.id || row.idThuoc || row.id_thuoc;
+      if (id) map[id] = { ...createSelectedItem(row, id), ...fields };
+    });
+    setSelectedMap(map);
+    setGhiChuDon((old) => old.trim() || demo.ghiChu);
+    setCheckResult(null);
+    toast.success("Đã kê đơn mẫu. Kiểm tra liều rồi bấm Đồng ý để lưu.");
+  };
+
+  function createSelectedItem(row, id) {
+    return {
           idThuoc: id,
           ma: row.ma || row.code || "",
           ten: row.tenDayDu || row.ten || row.tenThuoc || "",
@@ -228,11 +268,8 @@ export default function ModalKeDonThuoc({
 
           cachDung: "",
           duongDung: "",
-        };
-      }
-      return clone;
-    });
-  };
+    };
+  }
 
   const updateItemField = (idThuoc, field, value) => {
     setSelectedMap((old) => {
@@ -726,6 +763,15 @@ export default function ModalKeDonThuoc({
 
           {/* Nút */}
           <div className="flex gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={fillDemoPrescription}
+              disabled={saving || checking || loadingThuoc}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 text-sm font-semibold hover:bg-violet-100 disabled:opacity-60 disabled:cursor-not-allowed transition-colors shadow-sm"
+            >
+              <Shuffle className="w-4 h-4" aria-hidden="true" />
+              Kê đơn mẫu
+            </button>
             <button
               onClick={onClose}
               className="px-5 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 text-sm font-semibold hover:bg-slate-50 active:bg-slate-100 transition-colors shadow-sm"
