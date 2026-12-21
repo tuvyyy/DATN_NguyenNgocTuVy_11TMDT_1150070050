@@ -146,6 +146,12 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<DACNDbContext>();
+    var connection = db.Database.GetDbConnection();
+    app.Logger.LogWarning("Đang dùng database: {DataSource}/{Database}", connection.DataSource, connection.Database);
+}
 
 // ======================================================
 // RECEPTION V2 DB BOOTSTRAP (SAFE IF-NOT-EXISTS)

@@ -35,6 +35,7 @@ public class OperationsController : ControllerBase
     public IActionResult Health() => Ok(new
     {
         status = "online",
+        database = _db.Database.GetDbConnection().Database,
         serverTime = DateTime.Now,
         realtime = true,
         locale = "vi-VN",

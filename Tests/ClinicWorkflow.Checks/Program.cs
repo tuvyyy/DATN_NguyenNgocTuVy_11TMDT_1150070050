@@ -35,7 +35,7 @@ var policies = policyUi || args.Contains("--policies") || args.Contains("--polic
 var v74 = policies || ui74 || dbCase != null || args.Contains("--v74");
 var runId = DateTimeOffset.Now.ToString("yyyyMMdd-HHmmss-fff");
 var output = policies ? Path.Combine(root,"DATN_HANDOFF","CHINH_SACH","runs",runId+(policyUi ? "-ui" : "-api")) : v74 ? Path.Combine(root,"DATN_HANDOFF","V74_FINAL","CODEX","runs",runId+"-"+(dbCase ?? (ui74 ? "ui" : "api")))
-    : Path.Combine(root, "TestResults","Forms",browserCt?"CT":"");
+    : Path.Combine(args.Contains("--local-results") ? AppContext.BaseDirectory : root, "TestResults", "Forms", browserCt ? "CT" : "");
 if (v74) Console.WriteLine("V74 run: "+Path.GetFileName(output));
 Directory.CreateDirectory(output);
 var checks = new List<object>();
@@ -642,9 +642,16 @@ try
         $"/api/DonThuoc/lan-kham/{visit.Id}", $"/api/DonThuoc/tong-hop/lan-kham/{visit.Id}" })
         await Request(doctor2,HttpMethod.Get,endpoint,null,"BR04 · từ chối khác bác sĩ "+endpoint,403);
     var labInvoice = await db.HoaDons.AsNoTracking().SingleAsync(x => x.LoaiHoaDon == "DVKT");
+    async Task<int> PendingCount()
+    {
+        var queue = await lab.GetFromJsonAsync<JsonArray>("/api/ktv/dvkt/pending");
+        return queue!.Count(item => item!["id"]!.GetValue<long>() == indication.Id);
+    }
+    Check(await PendingCount() == 0, "KTV không thấy chỉ định chưa thu tiền");
     var unpaidOrder = await Request(lab, HttpMethod.Patch, $"/api/ktv/dvkt/nhan/{indication.Id}", null, "Cận lâm sàng chưa thu tiền phải bị chặn", 402);
     Check(unpaidOrder["ma"]?.ToString()=="CS02_CHUA_THANH_TOAN", "CS02 · trả mã chính sách thu trước");
     await Request(cashier, HttpMethod.Put, $"/api/HoaDon/xac-nhan-thanh-toan/{labInvoice.Id}", users["cashier_e2e"], "Thu ngân xác nhận tiền cận lâm sàng", 200);
+    Check(await PendingCount() == 1, "KTV thấy đúng một dòng sau thanh toán");
     await Request(cashier, HttpMethod.Patch, $"/api/ktv/dvkt/nhan/{indication.Id}", null, "Thu ngân không được nhận làm cận lâm sàng", 403);
     await Request(lab, HttpMethod.Patch, $"/api/ktv/dvkt/nhan/{indication.Id}", null, "Kỹ thuật viên nhận chỉ định đã thanh toán", 200);
     await Request(lab2, HttpMethod.Patch, $"/api/ktv/dvkt/nhan/{indication.Id}", null, "Chặn hai kỹ thuật viên nhận cùng chỉ định", 409);

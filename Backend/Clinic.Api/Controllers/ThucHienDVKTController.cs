@@ -81,20 +81,20 @@ namespace DACN.Controllers
 
         private IConfiguration Config => HttpContext.RequestServices.GetRequiredService<IConfiguration>();
         private Task<bool> IsDvktPaidAsync(long idChiDinh) => Paid(_db,idChiDinh);
-        internal static async Task<bool> Paid(DACNDbContext _db,long idChiDinh)
-        {
-            return await (
-                from cd in _db.ChiDinhDvkts
-                join ct in _db.ChiTietHoaDons on (long)cd.IdDvkt equals ct.IdThamChieu
-                join hd in _db.HoaDons on ct.IdHoaDon equals hd.Id
-                where cd.Id == idChiDinh
-                      && hd.IdLanKham == cd.IdLanKham
-                      && hd.LoaiHoaDon == "DVKT"
-                      && ct.LoaiThamChieu == "DVKT"
-                      && hd.TrangThai == "DA_THANH_TOAN"
-                select hd.Id
-            ).AnyAsync();
-        }
+        internal static Task<bool> Paid(DACNDbContext db, long idChiDinh) =>
+            PaidOrders(db).AnyAsync(cd => cd.Id == idChiDinh);
+
+        private static IQueryable<ChiDinhDvkt> PaidOrders(DACNDbContext db) =>
+            from cd in db.ChiDinhDvkts
+            where (from ct in db.ChiTietHoaDons
+                   join hd in db.HoaDons on ct.IdHoaDon equals hd.Id
+                   where ct.IdThamChieu == (long)cd.IdDvkt
+                         && hd.IdLanKham == cd.IdLanKham
+                         && hd.LoaiHoaDon == "DVKT"
+                         && ct.LoaiThamChieu == "DVKT"
+                         && hd.TrangThai == "DA_THANH_TOAN"
+                   select hd.Id).Any()
+            select cd;
 
         private IActionResult PaymentRequiredForDvkt()
             => StatusCode(StatusCodes.Status402PaymentRequired, new
@@ -132,24 +132,21 @@ namespace DACN.Controllers
         public async Task<IActionResult> GetPending()
         {
             var data = await (
-                from cd in _db.ChiDinhDvkts
+                from cd in PaidOrders(_db)
                 join dv in _db.Dvkts on cd.IdDvkt equals dv.Id
 
                 join lk in _db.LanKhams on cd.IdLanKham equals lk.Id
                 join bn in _db.BenhNhans on lk.IdBenhNhan equals bn.Id
 
-                join dvp in _db.DvktPhongs.Where(x => x.IdPhongNavigation != null && x.IdPhongNavigation.HoatDong != false)
-                    on dv.Id equals dvp.IdDvkt into grp1
-                from dvp in grp1.DefaultIfEmpty()
+                from p in _db.DvktPhongs
+                    .Where(x => x.IdDvkt == dv.Id && x.IdPhongNavigation != null && x.IdPhongNavigation.HoatDong != false)
+                    .OrderBy(x => x.IdPhong)
+                    .Select(x => x.IdPhongNavigation)
+                    .Take(1).DefaultIfEmpty()
 
-                join p in _db.PhongThucHiens on dvp.IdPhong equals p.Id into grp2
-                from p in grp2.DefaultIfEmpty()
-
-                join g in _db.DvktGia on dv.Id equals g.IdDvkt into grp3
-                from g in grp3
-                    .OrderByDescending(x => x.TuNgay)
-                    .Take(1)
-                    .DefaultIfEmpty()
+                from g in _db.DvktGia.Where(x => x.IdDvkt == dv.Id)
+                    .OrderByDescending(x => x.TuNgay).ThenByDescending(x => x.Id)
+                    .Take(1).DefaultIfEmpty()
 
                 where cd.TrangThai == TRANG_THAI_PENDING
                       && cd.IdNguoiThucHien == null
