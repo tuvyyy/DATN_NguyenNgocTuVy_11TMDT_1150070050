@@ -177,3 +177,11 @@ DACN_DATN_DEMO_20261210_191500
 DACN_DATN_DEMO_20261210_193000
 DACN_V75_DEMO_CT01
 ```
+
+## Hợp nhất phòng khám ngày 21/12/2026
+
+Đã sao lưu DACN vào `DACN_20261221_114839_272.bak` trong thư mục backup của SQL Server và kiểm tra thành công bằng RESTORE VERIFYONLY trước khi chạy `SqlScripts/2026-12-21_hop_nhat_phong_kham.sql`.
+
+- Ngừng 11 mã trùng trong 10 nhóm cùng khu. Danh sách phân quyền còn 18 phòng hoạt động, 18 tên riêng. Giữ PK02 cho Ngoại thần kinh và PK014 cho Dinh dưỡng.
+- Đã có đủ phân công tương ứng ở phòng giữ lại. Xóa 13 liên kết phân công dư. Không sửa lịch hẹn, lượt khám hoặc nhật ký. Giữ 2.688 lượt đã khám ở PK001 và PK003. Không có lượt đang mở tại phòng ngừng dùng.
+- Chuyển liên kết phòng cho 13 dịch vụ và 13 dòng giá theo chuyên khoa, giữ nguyên đơn giá. Cả 18 phòng còn hoạt động đều có dịch vụ kèm giá. DV15 Ngoại Tiết Niệu vẫn liên kết với PK15 đã ngừng dùng vì chưa có phòng Ngoại Tiết Niệu tương ứng.
