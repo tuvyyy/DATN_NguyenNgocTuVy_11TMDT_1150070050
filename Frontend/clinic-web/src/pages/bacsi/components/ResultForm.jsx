@@ -1225,9 +1225,11 @@ export default function ResultForm({
     }
 
     const res = await Swal.fire({
-      icon: "question",
+      ...(selected?.bacSi?.sampleSignature
+        ? { imageUrl: selected.bacSi.sampleSignature, imageWidth: 200, imageHeight: 88, imageAlt: "Chữ ký mẫu" }
+        : { icon: "question" }),
       title: "Xác nhận nội dung kết luận?",
-      text: `Bác sĩ ${doctorName} xác nhận nội dung trong hệ thống mô phỏng. Phiếu chưa có chữ ký số.`,
+      text: `Bác sĩ ${doctorName} xác nhận nội dung. Chữ ký mẫu chỉ dùng để trình diễn, không có giá trị ký số.`,
       showCancelButton: true,
       confirmButtonText: "Xác nhận",
       cancelButtonText: "Đóng",
@@ -2162,6 +2164,18 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
                   </button>
                 )}
               </div>
+              {form.daKy && selected?.bacSi?.sampleSignature && (
+                <figure className="mt-3 w-fit text-center">
+                  <img
+                    src={selected.bacSi.sampleSignature}
+                    alt={`Chữ ký mẫu của ${signedDoctorName}`}
+                    className="mx-auto h-20 max-w-full"
+                  />
+                  <figcaption className="border-t border-slate-200 pt-1 text-xs text-slate-500">
+                    Chữ ký mẫu · {signedDoctorName}
+                  </figcaption>
+                </figure>
+              )}
               {errors.daKy && <div className="mt-2 text-xs font-semibold text-red-600">{errors.daKy}</div>}
             </div>
           </div>

@@ -46,7 +46,7 @@ public partial class LanKhamController
             Field(c,"Nơi tái khám",a==null?dto?.PhongHen:a.PhongHen);
             Field(c,"Lý do hẹn",a==null?dto?.LyDoHen:a.LyDoHen);
             Field(c,"Lời dặn",a==null?dto?.LoiDan:a.LoiDan);
-            Sign(c,"Người lập phiếu",a==null?null:v.IdBacSiNavigation?.HoTen,a?.CreatedAt);
+            Sign(c,"Người lập phiếu",a==null?null:v.IdBacSiNavigation?.HoTen,a?.SignedAt ?? a?.CreatedAt,a?.IdBacSi);
         },a==null || !FormRules.Concluded(v)?"Chưa lưu kết luận":form.MissingClinic?"Thiếu cấu hình cơ sở":null);
         Response.Headers.CacheControl="private, no-store";
         return File(data,"application/pdf",$"HenKhamLai-{id}.pdf");

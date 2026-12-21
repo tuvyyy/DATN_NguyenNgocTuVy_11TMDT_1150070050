@@ -220,6 +220,7 @@ const normalizeProfile = (apiUser, storedUser) => {
   return {
     id: apiUser?.id ?? storedUser?.userId ?? 0,
     hoTen: normalizeText(hoTen),
+    sampleSignature: apiUser?.sampleSignature || storedUser?.sampleSignature || "",
     tenDangNhap: normalizeText(apiUser?.tenDangNhap || storedUser?.tenDangNhap || ""),
     email: normalizeText(apiUser?.email || ""),
     soDienThoai: normalizeText(apiUser?.soDienThoai || ""),
@@ -638,6 +639,7 @@ export default function TaiKhoanCaNhan() {
           hoatDong: profile.hoatDong,
           roles: profile.roles,
           anhDaiDien: profile.anhDaiDien,
+          sampleSignature: profile.sampleSignature,
         },
         storedUser
       );
@@ -860,6 +862,13 @@ export default function TaiKhoanCaNhan() {
                         <User size={15} className="text-sky-600" />
                         <span>ID: {profile?.id || 0}</span>
                       </div>
+                      {profile?.sampleSignature && (
+                        <figure className="mt-3 border-t border-slate-100 pt-3">
+                          <figcaption className="text-xs font-semibold text-slate-600">Chữ ký mẫu</figcaption>
+                          <img src={profile.sampleSignature} alt="Chữ ký mô phỏng của bạn" className="mx-auto h-20 max-w-full" />
+                          <p className="text-center text-xs text-slate-500">Chỉ dùng để trình diễn</p>
+                        </figure>
+                      )}
                     </div>
                   </div>
 

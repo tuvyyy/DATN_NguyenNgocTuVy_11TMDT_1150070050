@@ -177,12 +177,17 @@ internal sealed class ClinicalForms(IConfiguration cfg)
         if(!skip || FormRules.Sex(p.GioiTinh)!="Chưa xác định")Field(c,"Giới tính",FormRules.Sex(p.GioiTinh));
         Field(c,"Nơi cư trú",FormRules.Address(p),skip);
     }
-    public static void Sign(ColumnDescriptor c,string role,string? name,DateTime? when)
+    public static void Sign(ColumnDescriptor c,string role,string? name,DateTime? when,long? confirmedBy=null)
     {
         c.Item().ShowEntire().PaddingTop(6).AlignRight().Width(245).Column(s=>{
             if(when.HasValue)s.Item().AlignCenter().Text(when.Value.ToString("HH:mm · dd/MM/yyyy")).FontSize(9).FontColor(Muted);
             s.Item().AlignCenter().Text(role).Bold();
-            s.Item().Height(34);
+            if (confirmedBy is > 0 && when.HasValue)
+            {
+                s.Item().AlignCenter().Width(90).Svg(SampleSignature.Svg(confirmedBy.Value)).FitWidth();
+                s.Item().AlignCenter().Text("Chữ ký mẫu").Italic().FontSize(8).FontColor(Muted);
+            }
+            else s.Item().Height(34);
             if(!string.IsNullOrWhiteSpace(name))s.Item().AlignCenter().Text(name);
         });
     }

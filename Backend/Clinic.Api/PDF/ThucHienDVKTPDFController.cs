@@ -112,7 +112,7 @@ namespace Clinic.Api.Controllers.PDF
                 Field(c,"Người thực hiện",Name(cd.IdNguoiThucHien));
                 Field(c,"Người nhập",Name(q.NguoiNhapId));
                 Field(c,"Thời gian nhập",q.NhapLuc?.ToString("HH:mm dd/MM/yyyy"));
-                if(ct)Sign(c,"Bác sĩ chuyên khoa xác nhận",q.XacNhanLuc.HasValue?Name(q.BacSiDocId):null,q.XacNhanLuc);
+                if(ct)Sign(c,"Bác sĩ chuyên khoa xác nhận",q.XacNhanLuc.HasValue?Name(q.BacSiDocId):null,q.XacNhanLuc,q.BacSiDocId);
                 else Sign(c,"Người thực hiện",Name(cd.IdNguoiThucHien),cd.HoanThanhLuc);
             },final?null:"Chưa đủ thông tin xác nhận và gửi kết quả");
             return File(pdf,"application/pdf",$"KetQua_{cd.Id}.pdf");

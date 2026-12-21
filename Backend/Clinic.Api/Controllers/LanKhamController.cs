@@ -174,6 +174,7 @@ namespace Clinic.Api.Controllers
                 {
                     id = lk.IdBacSiNavigation.Id,
                     hoTen = lk.IdBacSiNavigation.HoTen,
+                    sampleSignature = SampleSignature.DataUri(lk.IdBacSiNavigation.Id),
                     tenDangNhap = lk.IdBacSiNavigation.TenDangNhap
                 },
                 khuTiepDon = hs?.IdKhuTiepDonNavigation == null ? null : new
@@ -564,7 +565,7 @@ namespace Clinic.Api.Controllers
             var appointment=conclusionPaper.NgayHen ?? dto.GiayHenKhamLai?.NgayHen;
             if(signedFollowUp && !appointment.HasValue)return BadRequest(new {message="Cần nhập ngày hẹn."});
             var followUpDate = appointment.GetValueOrDefault();
-            if(signedFollowUp){
+            if(signedFollowUp || conclusionPaper.DaKy){
                 if(kham.IdBacSi.HasValue && kham.IdBacSi!=GetCurrentUserId())return Forbid();
                 conclusionPaper.BacSiKy=await _db.NguoiDungs.Where(x=>x.Id==GetCurrentUserId()).Select(x=>x.HoTen).FirstOrDefaultAsync();
                 conclusionPaper.SignedAt=DateTime.Now;
@@ -863,7 +864,13 @@ namespace Clinic.Api.Controllers
             dto.KetQua = FirstText(dto.KetQua, kham.KetQuaKham);
             dto.ChanDoan = FirstText(dto.ChanDoan, kham.ChanDoanCuoi, kham.ChanDoanSoBo, kham.IdBenhNavigation?.Ten);
             dto.BenhKemTheo = FirstText(dto.BenhKemTheo, kham.BenhKemTheo, dto.ChanDoan);
-            dto.BacSiKy = FirstText(dto.BacSiKy, kham.IdBacSiNavigation?.HoTen, "Bac si dieu tri");
+            var signedPaper = await _db.GiayKetLuanKhams.AsNoTracking()
+                .Where(p => p.IdLanKham == id && p.LoaiGiay == paperType && p.DaKy &&
+                    p.IdBacSi == kham.IdBacSi && p.IdBenhNhan == kham.IdBenhNhan)
+                .OrderByDescending(p => p.Id).FirstOrDefaultAsync();
+            var showSample = dto.DaKy && kham.IdBacSi.HasValue &&
+                (GetCurrentUserId() == kham.IdBacSi || signedPaper != null);
+            dto.BacSiKy = FirstText(signedPaper?.BacSiKy, kham.IdBacSiNavigation?.HoTen, "Bác sĩ điều trị");
 
             var errors = ValidateConclusionPaperForPdf(dto);
             if (errors.Count > 0)
@@ -1020,10 +1027,14 @@ namespace Clinic.Api.Controllers
                             row.RelativeItem().Column(left =>
                             {
                                 left.Item().Text("BÁC SĨ, Y SĨ KHÁM BỆNH").Bold();
-                                left.Item().Text("(Ký tên)").Italic().FontSize(10);
+                                left.Item().Text(showSample ? "Chữ ký mẫu" : "(Ký tên)").Italic().FontSize(10);
                                 if (dto.DaKy || paperType != "HEN_KHAM")
                                 {
-                                    left.Item().PaddingTop(34).Text(SafePdf(dto.BacSiKy, kham.IdBacSiNavigation?.HoTen ?? "Bác sĩ điều trị")).Bold();
+                                    if (showSample)
+                                        left.Item().Width(102).Svg(SampleSignature.Svg(kham.IdBacSi!.Value)).FitWidth();
+                                    else
+                                        left.Item().Height(34);
+                                    left.Item().Text(SafePdf(dto.BacSiKy, kham.IdBacSiNavigation?.HoTen ?? "Bác sĩ điều trị")).Bold();
                                     if (dto.SignedAt.HasValue)
                                         left.Item().Text($"Ký lúc: {NormalizeClientDateTime(dto.SignedAt.Value):HH:mm:ss dd/MM/yyyy}").FontSize(9).FontColor(Colors.Grey.Darken1);
                                 }

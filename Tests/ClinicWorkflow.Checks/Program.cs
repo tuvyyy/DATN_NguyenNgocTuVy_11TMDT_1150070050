@@ -717,6 +717,13 @@ try
     }
 
     var visitDetail = await Request(doctorClient, HttpMethod.Get, $"/api/LanKham/lan-kham/{visit.Id}/detail", null, "Bác sĩ mở lại chi tiết lượt khám đã đặt lịch", 200);
+    var signer = await doctorClient.GetFromJsonAsync<JsonObject>("/api/Auth/me");
+    var mark = signer?["sampleSignature"]?.GetValue<string>();
+    Check(mark == SampleSignature.DataUri(users["doctor_e2e"]) &&
+        mark == visitDetail["bacSi"]?["sampleSignature"]?.GetValue<string>(),
+        "Chữ ký mẫu trên lượt khám khớp tài khoản bác sĩ");
+    Check(users.Values.Select(SampleSignature.DataUri).Distinct().Count() == users.Count,
+        "Mỗi tài khoản kiểm thử có nét ký riêng");
     Check(visitDetail["appointment"]!["maDatLich"]!.GetValue<string>() == appointmentCode, "Chi tiết khám trả đúng mã lịch hẹn");
     await Request(doctor2, HttpMethod.Patch, $"/api/LanKham/{visit.Id}/start", null, "Bác sĩ khác không chiếm lượt đã nhận", 400, 403);
     await Request(doctor2, HttpMethod.Get, $"/api/LanKham/lan-kham/{visit.Id}/detail", null, "Bác sĩ khác không đọc chi tiết lượt ngoài phạm vi", 400, 403);

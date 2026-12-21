@@ -267,6 +267,7 @@ namespace Clinic.Api.Controllers
                 user.Email,
                 user.SoDienThoai,
                 user.HoTen,
+                sampleSignature = SampleSignature.DataUri(user.Id),
                 user.AnhDaiDien,
                 user.HoatDong,
                 roles = user.NguoiDungVaiTros.Select(x => x.IdVaiTroNavigation!.Ten)
