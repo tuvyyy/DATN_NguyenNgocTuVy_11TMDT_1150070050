@@ -6,6 +6,7 @@ import AdminFooter from "../components/AdminFooter";
 export default function AdminLayout() {
   const location = useLocation();
   const fixedWorkspacePaths = [
+    "/admin",
     "/admin/users",
     "/admin/roles",
     "/admin/danh-muc-dv",

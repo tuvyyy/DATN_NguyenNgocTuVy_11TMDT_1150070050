@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Swal from "sweetalert2";
-import { User, Hash, Activity, FileText, Shuffle } from "lucide-react";
-import { createDemoCtResult, createDemoIndicatorValue } from "../../../utils/demoFill";
+import { User, Hash, Activity, FileText } from "lucide-react";
+import DemoCaseMenu from "../../../components/DemoCaseMenu";
+import { RESULT_CASES, createDemoCtResult, createDemoIndicatorValue } from "../../../utils/demoFill";
 import { fetchFullKetQua, saveKetQuaChiTiet, saveKetQuaTong } from "../../../api/ThucHienDVKTApi";
 import { ThucHienDVKTController } from "../../../controllers/ThucHienDVKTController";
 
@@ -80,9 +81,10 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
   };
 
   // Presentation shortcut: fills the result fields; the technician still reviews and saves.
-  const fillDemoResult = () => {
+  const fillDemoResult = (demoCase) => {
+    const abnormal = demoCase.id === "bat_thuong";
     if (ct) {
-      const demo = createDemoCtResult(info?.tenDvkt || chiDinh?.tenDvkt, doctors);
+      const demo = createDemoCtResult(info?.tenDvkt || chiDinh?.tenDvkt, doctors, demoCase.id);
       setCt((old) => ({ ...old, ...demo.ct, bacSiDocId: old?.bacSiDocId || demo.ct.bacSiDocId }));
       setSummary(demo.summary);
       if (!doctors.length) {
@@ -91,12 +93,13 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
       return;
     }
     if (!indicators.length) {
-      setSummary("Kết quả trong giới hạn bình thường.");
+      setSummary(abnormal ? "Kết quả có chỉ số bất thường, đề nghị đối chiếu lâm sàng." : "Kết quả trong giới hạn bình thường.");
       return;
     }
+    // Abnormal case: every other indicator falls outside the range, so the screen shows both states.
     setIndicators((current) =>
-      current.map((item) => {
-        const value = createDemoIndicatorValue(item.minimum, item.maximum);
+      current.map((item, index) => {
+        const value = createDemoIndicatorValue(item.minimum, item.maximum, abnormal && index % 2 === 0);
         return { ...item, value, assessment: evaluateValue(value, item.minimum, item.maximum) };
       })
     );
@@ -288,15 +291,13 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
           >
             Xem PDF kết quả
           </button>
-          <button
-            type="button"
-            onClick={fillDemoResult}
+          <DemoCaseMenu
+            label="Điền kết quả mẫu"
+            cases={RESULT_CASES}
+            onPick={fillDemoResult}
             disabled={loading || saving || !orderId}
-            className="ml-auto mr-3 inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-4 py-2.5 text-sm font-bold text-violet-700 hover:bg-violet-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <Shuffle size={15} aria-hidden="true" />
-            Điền kết quả mẫu
-          </button>
+            className="ml-auto mr-3"
+          />
           <button
             type="button"
             onClick={saveAll}

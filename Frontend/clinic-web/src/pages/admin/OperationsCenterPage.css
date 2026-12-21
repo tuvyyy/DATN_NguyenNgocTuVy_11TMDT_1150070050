@@ -3,10 +3,6 @@
   background: #f3f6fa;
 }
 
-.admin-shell:has(.ops-page) > .admin-header {
-  padding-inline: var(--ops-gutter);
-}
-
 .ops-page {
   --ops-border: #e2eaf2;
   --ops-ink: #0e2740;

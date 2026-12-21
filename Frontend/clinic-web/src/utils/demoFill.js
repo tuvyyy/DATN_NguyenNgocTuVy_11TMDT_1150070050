@@ -1,5 +1,7 @@
 // Sample data for the presentation shortcuts. These helpers only fill forms;
 // every save still goes through the normal client and server validation.
+// Each screen offers a list of business cases so the presenter can show both
+// the normal flow and the rule that blocks or warns.
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 const normalize = (value) =>
@@ -8,6 +10,26 @@ const normalize = (value) =>
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/gi, "d")
     .toLowerCase();
+
+const toDateInput = (date) => {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
+// ======================================================
+// Exam
+// ======================================================
+
+export const EXAM_CASES = [
+  { id: "cho_ve", title: "Viêm họng, cho về", expect: "Đủ thông tin bắt buộc. Lưu kết luận bình thường." },
+  {
+    id: "loet_da_day",
+    title: "Loét dạ dày tá tràng",
+    expect: "Dùng trước case kê đơn \"Chống chỉ định\": kê Ibuprofen sẽ bị chặn.",
+  },
+  { id: "hen_kham", title: "Hẹn tái khám sau 7 ngày", expect: "Điền sẵn giấy hẹn. Bác sĩ ký giấy hẹn rồi lưu kết luận." },
+  { id: "thieu_chan_doan", title: "Thiếu chẩn đoán cuối", expect: "Bấm lưu bị chặn: bắt buộc nhập chẩn đoán cuối." },
+];
 
 // Diagnosis templates keyed by words found in the disease name.
 const EXAM_TEMPLATES = [
@@ -30,10 +52,10 @@ const EXAM_TEMPLATES = [
     loiDan: "Ngủ đủ giấc, hạn chế màn hình. Đến ngay cơ sở y tế nếu đau đầu dữ dội, nôn ói hoặc yếu liệt.",
   },
   {
-    keys: ["da day", "tieu hoa", "trao nguoc"],
-    soBo: "Theo dõi viêm dạ dày",
-    ketQua: "Bụng mềm, ấn thượng vị đau nhẹ. Không phản ứng thành bụng.",
-    loiDan: "Ăn đúng giờ, tránh cay nóng, rượu bia. Tái khám nếu đi ngoài phân đen.",
+    keys: ["loet da day", "da day", "tieu hoa", "trao nguoc"],
+    soBo: "Theo dõi loét dạ dày tá tràng",
+    ketQua: "Đau thượng vị âm ỉ, tăng khi đói. Bụng mềm, ấn thượng vị đau. Không phản ứng thành bụng.",
+    loiDan: "Ăn đúng giờ, tránh cay nóng, rượu bia và thuốc giảm đau kháng viêm. Tái khám ngay nếu đi ngoài phân đen.",
   },
   {
     keys: ["di ung", "may day", "da"],
@@ -49,119 +71,311 @@ const GENERIC_EXAM = {
   loiDan: "Nghỉ ngơi, uống thuốc theo đơn. Tái khám nếu triệu chứng nặng hơn.",
 };
 
-const PREFERRED_DISEASES = ["viem hong", "viem xoang", "viem tai giua", "di ung", "viem da", "da day"];
+const PREFERRED_DISEASES = ["viem hong", "viem xoang", "viem tai giua", "di ung", "viem da"];
 
-export function createDemoExam(diseaseOptions = []) {
-  const options = diseaseOptions.filter((item) => item?.id && item?.ten);
+function chooseDisease(options, caseId) {
+  if (caseId === "loet_da_day") return options.find((item) => normalize(item.ten).includes("loet da day")) || null;
   const preferred = options.filter((item) => PREFERRED_DISEASES.some((key) => normalize(item.ten).includes(key)));
-  const disease = preferred.length ? pick(preferred) : options.length ? pick(options) : null;
-  const name = normalize(disease?.ten);
-  const template = EXAM_TEMPLATES.find((item) => item.keys.some((key) => name.includes(key))) || GENERIC_EXAM;
-
-  return {
-    disease,
-    form: {
-      chan_doan_so_bo: template.soBo,
-      chan_doan_cuoi: disease?.ten || template.soBo,
-      ket_qua: template.ketQua,
-      id_benh: disease ? String(disease.id) : "",
-      ghi_chu: "",
-    },
-    followUp: {
-      hinhThucDieuTri: "Cho về",
-      ketQua: "Đỡ",
-      loiDan: template.loiDan,
-    },
-  };
+  if (preferred.length) return pick(preferred);
+  return options.length ? pick(options) : null;
 }
 
-// Drugs that are generally safe for a demo prescription, in order of preference.
-// Each group stands for one active ingredient so the sample never duplicates one.
-const PREFERRED_DRUGS = [
-  ["cetirizine", "Cetirizine"],
-  ["vitamin c", "Acid ascorbic"],
-  ["paracetamol", "Paracetamol"],
-  ["loratadine", "Loratadine"],
-  ["vitamin b", "Vitamin nhóm B"],
-];
+export function createDemoExam(diseaseOptions = [], caseId = "cho_ve", today = new Date()) {
+  const options = diseaseOptions.filter((item) => item?.id && item?.ten);
+  const disease = chooseDisease(options, caseId);
+  const name = normalize(disease?.ten || (caseId === "loet_da_day" ? "loet da day" : ""));
+  const template = EXAM_TEMPLATES.find((item) => item.keys.some((key) => name.includes(key))) || GENERIC_EXAM;
+  const diagnosis = disease?.ten || template.soBo;
+
+  const form = {
+    chan_doan_so_bo: template.soBo,
+    chan_doan_cuoi: diagnosis,
+    ket_qua: template.ketQua,
+    id_benh: disease ? String(disease.id) : "",
+    ghi_chu: "",
+  };
+  if (caseId === "thieu_chan_doan") {
+    form.chan_doan_cuoi = "";
+    form.id_benh = "";
+  }
+
+  let followUp = { hinhThucDieuTri: "Cho về", ketQua: "Đỡ", loiDan: template.loiDan };
+  if (caseId === "hen_kham") {
+    const appointment = new Date(today);
+    appointment.setDate(appointment.getDate() + 7);
+    followUp = {
+      hinhThucDieuTri: "Hẹn khám",
+      ketQua: "Đỡ",
+      loiDan: "Mang theo giấy hẹn, đơn thuốc và kết quả cận lâm sàng khi tái khám.",
+      lyDoHen: `Tái khám đánh giá đáp ứng điều trị ${diagnosis.toLowerCase()} sau 7 ngày dùng thuốc.`,
+      benhKemTheo: diagnosis,
+      ngayHen: toDateInput(appointment),
+      gioHen: "08:00",
+    };
+  }
+
+  return { disease, form, followUp };
+}
+
+// ======================================================
+// Prescription
+// ======================================================
 
 const STRENGTH_PATTERN = /(\d+(?:[.,]\d+)?\s?(?:mg|mcg|g|ml|ui\/ml|ui))\b/i;
+const drugName = (drug) => drug.tenDayDu || drug.ten || drug.tenThuoc || "";
 
 function strengthOf(drug) {
-  const name = drug.tenDayDu || drug.ten || drug.tenThuoc || "";
-  return String(drug.hamLuong || "").trim() || (name.match(STRENGTH_PATTERN)?.[1] ?? "");
+  return String(drug.hamLuong || "").trim() || (drugName(drug).match(STRENGTH_PATTERN)?.[1] ?? "");
 }
 
-// Returns up to two drug rows plus the dosing fields expected by the prescription modal.
-export function createDemoPrescription(drugList = []) {
+function isExpired(drug, today) {
+  const raw = drug.hanSuDung || drug.han_su_dung;
+  if (!raw) return false;
+  const value = String(raw).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && value < toDateInput(today);
+}
+
+const dose = (sang, trua, chieu, toi, cachDung = "Uống sau ăn") => ({ sang, trua, chieu, toi, khuya: 0, cachDung });
+
+// A drug slot matches when every token is in the name and no excluded token is.
+const CETIRIZINE = { match: ["cetirizine"], ingredient: "Cetirizine", dose: dose(0, 0, 0, 1, "Uống buổi tối") };
+const LORATADINE = { match: ["loratadine"], ingredient: "Loratadine", dose: dose(0, 0, 0, 1, "Uống buổi tối") };
+const VITAMIN_C_500 = { match: ["vitamin c", "500"], ingredient: "Acid ascorbic", dose: dose(1, 0, 0, 0) };
+const VITAMIN_C_100 = { match: ["vitamin c", "100"], ingredient: "Acid ascorbic", dose: dose(1, 0, 0, 0) };
+const VITAMIN_C = { match: ["vitamin c"], ingredient: "Acid ascorbic", dose: dose(1, 0, 0, 0) };
+const IBUPROFEN_400 = { match: ["ibuprofen", "400"], ingredient: "Ibuprofen", dose: dose(1, 0, 0, 1) };
+
+export const PRESCRIPTION_CASES = [
+  {
+    id: "hop_le",
+    title: "Đơn hợp lệ, không trùng thuốc",
+    expect: "Hai thuốc khác hoạt chất, không tương tác. Kiểm tra an toàn đạt và lưu được.",
+    variants: [[CETIRIZINE, VITAMIN_C_500], [CETIRIZINE, VITAMIN_C], [LORATADINE, VITAMIN_C]],
+  },
+  {
+    id: "trung_hoat_chat",
+    title: "Trùng hoạt chất",
+    expect: "Vitamin C 100mg và 500mg cùng hoạt chất. Hệ thống chặn, không cho lưu.",
+    variants: [
+      [VITAMIN_C_100, VITAMIN_C_500],
+      [IBUPROFEN_400, { match: ["ibuprofen"], exclude: ["400"], ingredient: "Ibuprofen", dose: dose(0, 0, 0, 1) }],
+    ],
+  },
+  {
+    id: "tuong_tac_nang",
+    title: "Tương tác thuốc nghiêm trọng",
+    expect: "Ciprofloxacin và Azithromycin cùng kéo dài QT. Tương tác mức 3 nên đơn bị chặn.",
+    variants: [[
+      { match: ["ciprofloxacin"], ingredient: "Ciprofloxacin", dose: dose(1, 0, 0, 1) },
+      { match: ["azithromycin"], ingredient: "Azithromycin", dose: dose(1, 0, 0, 0, "Uống trước ăn 1 giờ") },
+    ]],
+  },
+  {
+    id: "tuong_tac_luu_y",
+    title: "Tương tác cần lưu ý",
+    expect: "Hệ thống chỉ cảnh báo tương tác mức nhẹ hoặc trung bình. Bác sĩ vẫn lưu được đơn.",
+    variants: [
+      [
+        { match: ["ciprofloxacin"], ingredient: "Ciprofloxacin", dose: dose(1, 0, 0, 1) },
+        { match: ["calcium"], ingredient: "Calci carbonat + Cholecalciferol", dose: dose(0, 1, 0, 0, "Uống cách ciprofloxacin ít nhất 2 giờ") },
+      ],
+      [
+        { match: ["gliclazide"], ingredient: "Gliclazide", dose: dose(1, 0, 0, 0, "Uống trước ăn sáng") },
+        { match: ["metformin"], ingredient: "Metformin", dose: dose(1, 0, 0, 1) },
+      ],
+    ],
+  },
+  {
+    id: "qua_lieu",
+    title: "Vượt liều tối đa trong ngày",
+    expect: "Ibuprofen 400mg kê 4 viên/ngày, vượt liều chuẩn. Hệ thống cảnh báo quá liều.",
+    variants: [[{ ...IBUPROFEN_400, dose: dose(1, 1, 1, 1) }]],
+  },
+  {
+    id: "di_ung",
+    title: "Bệnh nhân dị ứng thuốc",
+    expect: "Dùng với DEMO-SHOW-A hoặc DEMO-SHOW-B (dị ứng Penicillin). Đơn bị chặn.",
+    variants: [[{ match: ["penicillin"], ingredient: "Phenoxymethylpenicillin", dose: dose(1, 0, 1, 0) }]],
+  },
+  {
+    id: "chong_chi_dinh",
+    title: "Chống chỉ định theo bệnh",
+    expect: "Chẩn đoán chính Loét dạ dày tá tràng (case khám số 2), kê Ibuprofen. Đơn bị chặn.",
+    variants: [[IBUPROFEN_400]],
+  },
+  {
+    id: "het_han",
+    title: "Thuốc đã hết hạn dùng",
+    expect: "Chọn thuốc trong danh mục đã quá hạn sử dụng. Đơn bị chặn.",
+    variants: [[{ expired: true, dose: dose(1, 0, 0, 1) }]],
+  },
+];
+
+function findDrug(usable, slot, taken, today) {
+  return usable.find((drug) => {
+    if (taken.has(drug.id || drug.idThuoc)) return false;
+    if (slot.expired) return isExpired(drug, today);
+    const name = normalize(drugName(drug));
+    return slot.match.every((token) => name.includes(token)) && !(slot.exclude || []).some((token) => name.includes(token));
+  });
+}
+
+// Returns the drug rows plus the dosing fields expected by the prescription modal.
+// `missing` lists the drugs the catalogue lacks when no variant can be built.
+export function createDemoPrescriptionCase(drugList = [], caseId = "hop_le", today = new Date()) {
+  const demoCase = PRESCRIPTION_CASES.find((item) => item.id === caseId) || PRESCRIPTION_CASES[0];
   const usable = drugList.filter((drug) => {
-    const name = normalize(drug.tenDayDu || drug.ten || drug.tenThuoc);
+    const name = normalize(drugName(drug));
     return name && !name.includes("codein") && strengthOf(drug) && (drug.donVi || drug.donViTinh);
   });
 
-  const chosen = [];
-  for (const [key, ingredient] of PREFERRED_DRUGS) {
-    if (chosen.length === 2) break;
-    const drug = usable.find((item) => normalize(item.tenDayDu || item.ten || item.tenThuoc).includes(key));
-    if (drug) chosen.push({ drug, ingredient });
+  let missing = [];
+  for (const variant of demoCase.variants) {
+    const taken = new Set();
+    const items = [];
+    const lacking = [];
+    variant.forEach((slot) => {
+      const drug = findDrug(usable, slot, taken, today);
+      if (!drug) {
+        lacking.push(slot.expired ? "thuốc đã hết hạn (danh mục cần trả hạn dùng)" : slot.match.join(" "));
+        return;
+      }
+      taken.add(drug.id || drug.idThuoc);
+      const { cachDung, ...doses } = slot.dose;
+      items.push({
+        row: drug,
+        fields: {
+          soNgay: 5,
+          loaiTen: "INN",
+          hoatChatKe: String(drug.hoatChat || "").trim() || slot.ingredient || drugName(drug).replace(STRENGTH_PATTERN, "").trim(),
+          hamLuongKe: strengthOf(drug),
+          duongDung: "Uống",
+          cachDung,
+          ...doses,
+        },
+      });
+    });
+    if (!lacking.length) return { demoCase, items, missing: [], ghiChu: "Uống thuốc đúng giờ, tái khám khi có bất thường." };
+    if (!missing.length) missing = lacking;
   }
-
-  const doses = [
-    { sang: 1, trua: 0, chieu: 0, toi: 1, khuya: 0, cachDung: "Uống sau ăn" },
-    { sang: 1, trua: 0, chieu: 1, toi: 0, khuya: 0, cachDung: "Uống sau ăn no" },
-  ];
-
-  return {
-    items: chosen.map(({ drug, ingredient }, index) => ({
-      row: drug,
-      fields: {
-        soNgay: 5,
-        loaiTen: "INN",
-        hoatChatKe: String(drug.hoatChat || "").trim() || ingredient,
-        hamLuongKe: strengthOf(drug),
-        duongDung: "Uống",
-        ...doses[index],
-      },
-    })),
-    ghiChu: "Uống thuốc đúng giờ, tái khám khi có bất thường.",
-  };
+  return { demoCase, items: [], missing, ghiChu: "" };
 }
 
-export function createDemoClinicalOrder(serviceName = "") {
-  const isChest = normalize(serviceName).includes("nguc");
-  return {
+export function createDemoPrescription(drugList = []) {
+  return createDemoPrescriptionCase(drugList, "hop_le");
+}
+
+// ======================================================
+// Clinical orders
+// ======================================================
+
+export const ORDER_CASES = [
+  { id: "ct_nguc", title: "CT ngực", expect: "Đủ chẩn đoán và yêu cầu. KTV chỉ thấy chỉ định sau khi thu ngân thu tiền." },
+  { id: "ct_so_nao", title: "CT sọ não", expect: "Đủ chẩn đoán và yêu cầu. Kết quả cần bác sĩ đọc CT xác nhận." },
+  { id: "xet_nghiem", title: "Xét nghiệm máu tổng quát", expect: "Dịch vụ không phải CT. KTV nhập chỉ số, hệ thống tự đánh giá." },
+  { id: "ct_thieu", title: "CT thiếu chẩn đoán chỉ định", expect: "Bấm lưu bị chặn: CT bắt buộc có chẩn đoán và yêu cầu kiểm tra." },
+];
+
+const ORDER_SERVICE_CODES = {
+  ct_nguc: [/^CDHA-CT-NGUC/i, /^CDHA-CT-/i],
+  ct_so_nao: [/^CDHA-CT-SO/i, /^CDHA-CT-/i],
+  xet_nghiem: [/^XN-MAU-TONGQUAT/i, /^XN-/i],
+  ct_thieu: [/^CDHA-CT-NGUC/i, /^CDHA-CT-/i],
+};
+
+export function findDemoOrderService(services = [], caseId = "ct_nguc") {
+  for (const pattern of ORDER_SERVICE_CODES[caseId] || ORDER_SERVICE_CODES.ct_nguc) {
+    const service = services.find((item) => pattern.test(item.maDvkt || ""));
+    if (service) return service;
+  }
+  return null;
+}
+
+export function createDemoClinicalOrder(serviceName = "", caseId = "") {
+  const name = normalize(serviceName);
+  if (caseId === "xet_nghiem" || name.includes("xet nghiem")) {
+    return { chanDoanChiDinh: "Sốt 3 ngày, theo dõi nhiễm trùng", ghiChu: "Lấy máu tĩnh mạch, đánh giá công thức bạch cầu" };
+  }
+  const isChest = name.includes("nguc");
+  const order = {
     chanDoanChiDinh: isChest ? "Ho kéo dài, theo dõi tổn thương phổi" : "Đau đầu kéo dài, loại trừ tổn thương nội sọ",
     ghiChu: isChest ? "Chụp CT ngực không tiêm thuốc cản quang" : "Chụp CT sọ não không tiêm thuốc cản quang",
   };
+  if (caseId === "ct_thieu") order.chanDoanChiDinh = "";
+  return order;
 }
 
-export function createDemoCtResult(serviceName = "", doctors = []) {
-  const isChest = normalize(serviceName).includes("nguc");
+// ======================================================
+// Results
+// ======================================================
+
+export const RESULT_CASES = [
+  {
+    id: "binh_thuong",
+    title: "Kết quả bình thường",
+    expect: "CT: không tổn thương. Xét nghiệm: mọi chỉ số trong khoảng tham chiếu.",
+  },
+  {
+    id: "bat_thuong",
+    title: "Kết quả bất thường",
+    expect: "CT: có tổn thương, cần bác sĩ đọc CT xác nhận. Xét nghiệm: chỉ số vượt ngưỡng được đánh dấu.",
+  },
+];
+
+const CT_FINDINGS = {
+  chest: {
+    binh_thuong: {
+      ketLuanCt: "Không thấy tổn thương nhu mô phổi khu trú. Không tràn dịch màng phổi.",
+      summary: "Nhu mô hai phổi sáng đều, không thấy nốt hay đám mờ bất thường. Trung thất cân đối, không hạch to. Không tràn dịch, tràn khí màng phổi.",
+    },
+    bat_thuong: {
+      ketLuanCt: "Hình ảnh viêm phổi thùy dưới phổi phải.",
+      summary: "Đám mờ dạng kính mờ kèm đông đặc thùy dưới phổi phải, có hình khí phế quản đồ. Không tràn dịch màng phổi. Trung thất không hạch to.",
+    },
+  },
+  brain: {
+    binh_thuong: {
+      ketLuanCt: "Không thấy hình ảnh xuất huyết hay khối choán chỗ nội sọ.",
+      summary: "Nhu mô não không thấy vùng tăng hay giảm tỷ trọng bất thường. Hệ thống não thất cân đối, đường giữa không di lệch. Xương sọ không thấy đường gãy.",
+    },
+    bat_thuong: {
+      ketLuanCt: "Ổ giảm tỷ trọng nhỏ vùng bao trong trái, nghi nhồi máu ổ khuyết.",
+      summary: "Ổ giảm tỷ trọng kích thước khoảng 8 mm vùng bao trong trái, bờ tương đối rõ. Không thấy xuất huyết. Đường giữa không di lệch.",
+    },
+  },
+};
+
+export function createDemoCtResult(serviceName = "", doctors = [], caseId = "binh_thuong") {
+  const region = normalize(serviceName).includes("nguc") ? "chest" : "brain";
+  const finding = CT_FINDINGS[region][caseId] || CT_FINDINGS[region].binh_thuong;
   return {
     ct: {
       lanChup: 1,
       bacSiDocId: doctors[0]?.id ?? null,
       diUngCt: "Chưa ghi nhận tiền sử dị ứng thuốc cản quang.",
-      ketLuanCt: isChest
-        ? "Không thấy tổn thương nhu mô phổi khu trú. Không tràn dịch màng phổi."
-        : "Không thấy hình ảnh xuất huyết hay khối choán chỗ nội sọ.",
-      danDoCt: "Đối chiếu lâm sàng, tái khám theo hẹn của bác sĩ điều trị.",
+      ketLuanCt: finding.ketLuanCt,
+      danDoCt: caseId === "bat_thuong"
+        ? "Báo bác sĩ điều trị ngay để xử trí. Đối chiếu lâm sàng."
+        : "Đối chiếu lâm sàng, tái khám theo hẹn của bác sĩ điều trị.",
     },
-    summary: isChest
-      ? "Nhu mô hai phổi sáng đều, không thấy nốt hay đám mờ bất thường. Trung thất cân đối, không hạch to. Không tràn dịch, tràn khí màng phổi."
-      : "Nhu mô não không thấy vùng tăng hay giảm tỷ trọng bất thường. Hệ thống não thất cân đối, đường giữa không di lệch. Xương sọ không thấy đường gãy.",
+    summary: finding.summary,
   };
 }
 
-// Indicator values inside the reference range; falls back to a neutral value.
-export function createDemoIndicatorValue(minimum, maximum) {
+// Indicator value inside the reference range, or clearly outside it when abnormal.
+export function createDemoIndicatorValue(minimum, maximum, abnormal = false) {
   const low = Number.parseFloat(minimum);
   const high = Number.parseFloat(maximum);
-  if (Number.isFinite(low) && Number.isFinite(high) && high > low) {
-    const value = low + (high - low) * (0.35 + Math.random() * 0.3);
-    return String(Math.round(value * 10) / 10);
+  const round = (value) => String(Math.round(value * 10) / 10);
+  if (abnormal) {
+    if (Number.isFinite(high)) return round(high * 1.3 + 0.1);
+    if (Number.isFinite(low)) return round(low * 0.6);
+    return "Dương tính";
   }
-  if (Number.isFinite(high)) return String(Math.round(high * 0.8 * 10) / 10);
-  if (Number.isFinite(low)) return String(Math.round(low * 1.2 * 10) / 10);
+  if (Number.isFinite(low) && Number.isFinite(high) && high > low) {
+    return round(low + (high - low) * (0.35 + Math.random() * 0.3));
+  }
+  if (Number.isFinite(high)) return round(high * 0.8);
+  if (Number.isFinite(low)) return round(low * 1.2);
   return "Âm tính";
 }

@@ -1,7 +1,6 @@
 @import "../assets/policy-font/font.css";
 
-.pol-page, .pol-header, .pol-editor { font-family: "Clinic Policy", "Be Vietnam Pro", sans-serif; }
-.pol-header .admin-brand { min-width: 0; }
+.pol-page, .pol-editor { font-family: "Clinic Policy", "Be Vietnam Pro", sans-serif; }
 .admin-shell:has(.pol-page) { background: #f0f5fb; height: 100dvh; }
 .pol-page {
   --ink: #101d3b;
@@ -245,50 +244,15 @@
   .pol-page button { transition: none; }
 }
 
-.pol-header .pol-menu, .pol-header .pol-nav-icon { display: none; }
-.pol-header .admin-nav-link { display: inline-flex; align-items: center; gap: 8px; }
-@media (min-width: 1440px) {
-  .admin-shell .pol-header { display: flex; min-height: 60px; justify-content: space-between; gap: 14px; padding: 7px 2%; }
-  .pol-header .pol-nav-icon { display: inline-block; }
-  .pol-header .admin-navigation { flex: 1; justify-content: space-evenly; gap: 3px; }
-  .pol-header .admin-nav-group[open] .pol-nav-icon { transform: none; }
-  .pol-header :is(.admin-nav-link, .admin-nav-group > summary) { padding-inline: 10px; min-height: 40px; color: #1b2b46; }
-  .pol-header .admin-nav-link.is-active { color: #075edc; background: #e6f2ff; }
-  .pol-header .admin-brand { padding-right: 20px; border-right: 1px solid #cfdbea; }
-  .pol-header .admin-logout { border: none; border-left: 1px solid #cfdbea; background: white; border-radius: 0; padding: 0 0 0 18px; min-height: 30px; }
-}
-@media (max-width: 900px) {
-  .admin-shell .pol-header { flex-wrap: nowrap; gap: 9px; min-height: 56px; padding: 8px 12px; }
-  .pol-header .admin-brand { font-size: 15px; gap: 7px; }
-  .pol-header .admin-brand img { width: 30px; height: 30px; }
-  .pol-header .pol-menu { display: grid; place-items: center; margin-left: auto; width: 36px; height: 36px; color: #14518a; }
-  .pol-header .admin-logout { padding: 7px; min-height: 36px; }
-  .pol-header .admin-logout span, .pol-header .admin-navigation { display: none; }
-  .pol-header .admin-navigation.is-expanded {
-    position: absolute; top: 100%; left: 0; width: 100%; display: grid; grid-template-columns: 1fr;
-    padding: 10px; background: white; border-bottom: 1px solid #d4dfed; box-shadow: 0 12px 22px #1428401a;
-    max-height: calc(100dvh - 60px); overflow: auto;
-  }
-  .pol-header .admin-navigation :is(.admin-nav-link, .admin-nav-group > summary) { justify-content: start; padding: 8px 12px; font-size: 14px; }
-  .pol-header .admin-navigation .pol-nav-icon { display: inline-block; transform: none; }
-  .pol-header .admin-nav-popup { position: static; margin-left: 15px; width: auto; box-shadow: none; }
-}
-
 .pol-row:has(small) { max-height: none; }
 .pol-install .pol-link { flex-shrink: 0; }
 .pol-editor .pol-fields:only-child { color: var(--muted); }
-@media (min-width: 1131px) and (max-width: 1439px) {
-  .admin-shell .pol-header { display: flex; gap: 10px; justify-content: space-between; padding-inline: 18px; }
-  .pol-header :is(.admin-nav-link,.admin-nav-group > summary) { padding-inline: 8px; font-size: 14px; }
-}
 @media (max-width: 600px) {
   .pol-tabs button { font-size: clamp(11px, 3.1vw, 13px); }
-  .pol-menu + .admin-navigation .admin-nav-popup a { font-size: 14px; }
   .pol-name strong { font-size: 13px; }
   .pol-search label input[type=search] { font-size: 12px; }
 }
 @media (max-width: 375px) {
   .pol-tabs button svg { display: none; }
   .pol-title h1 { font-size: 18px; }
-  .pol-header .admin-brand { font-size: 14px; }
 }

@@ -1,6 +1,9 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Activity, AlertCircle, ChevronRight, ClipboardList, Clock, Inbox, Pill, RefreshCw, ShieldCheck, Stethoscope, Users } from "lucide-react";
+import {
+  Activity, AlertCircle, ArrowUpRight,ClipboardList, Clock, Database, FileText, Inbox, Pill,
+  RefreshCw, ShieldCheck, Stethoscope, TrendingUp, Users,
+} from "lucide-react";
 import { getVisitAnalytics } from "../api/BaoCaoApi";
 import { OperationsApi } from "../api/OperationsApi";
 import "./AdminDashboard.css";
@@ -9,26 +12,30 @@ const administration = [
   { path: "/admin/users", title: "Người dùng", text: "Tài khoản nhân viên", icon: Users },
   { path: "/admin/roles", title: "Vai trò và quyền", text: "Cấp quyền truy cập", icon: ShieldCheck },
   { path: "/admin/logs", title: "Vận hành", text: "Thông báo, nhật ký", icon: Activity },
+  { path: "/admin/chinh-sach", title: "Chính sách", text: "Quy tắc CS01–CS08", icon: FileText },
 ];
 const catalogs = [
   { path: "/admin/danh-muc-dv", title: "Dịch vụ khám", text: "Dịch vụ và giá khám", icon: Stethoscope },
   { path: "/admin/danh-muc-thuoc", title: "Thuốc", text: "Danh mục và giá bán", icon: Pill },
   { path: "/admin/danh-muc-dvkt", title: "Kỹ thuật cận lâm sàng", text: "Nhóm và bảng giá", icon: ClipboardList },
+  { path: "/admin/du-bao", title: "Dự báo lượt khám", text: "Xu hướng các tháng tới", icon: TrendingUp },
 ];
 
 const supportMetrics = [
-  { key: "newCount", label: "Yêu cầu mới", icon: Inbox },
-  { key: "inProgressCount", label: "Đang xử lý", icon: Clock },
-  { key: "urgentCount", label: "Khẩn cấp chưa xong", icon: AlertCircle },
+  { key: "newCount", label: "Yêu cầu mới", hint: "Chưa có người nhận", icon: Inbox },
+  { key: "inProgressCount", label: "Đang xử lý", hint: "Đã có người phụ trách", icon: Clock },
+  { key: "urgentCount", label: "Khẩn cấp chưa xong", hint: "Cần ưu tiên ngay", icon: AlertCircle },
 ];
 const formatCount = new Intl.NumberFormat("vi-VN");
 const formatAverage = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
+const formatToday = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
 const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
 const dayMs = 86400000;
 const periodLength = 30;
 const typicalVisits = [4, 14, 14, 14, 14, 14, 8];
 const weekdayLabels = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 const dayLabel = (value) => `${value.slice(8, 10)}/${value.slice(5, 7)}`;
+const clinicNow = () => new Date(Date.now() + 7 * 60 * 60 * 1000);
 
 function AnimatedCount({ value }) {
   const [visibleValue, setVisibleValue] = useState(() => window.matchMedia?.(reducedMotionQuery)?.matches ? value : 0);
@@ -80,7 +87,7 @@ function AnimatedCount({ value }) {
 }
 
 function visitPeriod() {
-  const today = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  const today = clinicNow();
   const toDate = today.toISOString().slice(0, 10);
   today.setUTCDate(today.getUTCDate() - periodLength + 1);
   return { fromDate: today.toISOString().slice(0, 10), toDate };
@@ -92,19 +99,18 @@ function buildVisitDays({ fromDate }, visits, demoOnly) {
     if (Number.isFinite(count) && count >= 0) counts.set(date, (counts.get(date) ?? 0) + count);
   }
   const start = Date.parse(fromDate);
-  const days = Array.from({ length: periodLength }, (_, index) => {
+  return Array.from({ length: periodLength }, (_, index) => {
     const day = new Date(start + index * dayMs);
     const date = day.toISOString().slice(0, 10);
     const weekday = day.getUTCDay();
     const noise = (Math.floor(start / dayMs) + index * 7) % 5 - 2;
     return { date, weekday, count: demoOnly ? Math.max(1, typicalVisits[weekday] + noise) : counts.get(date) ?? 0 };
   });
-  return days;
 }
 
 function VisitChart({ days }) {
   const surface = useRef(null);
-  const [size, setSize] = useState({ width: 720, height: 270 });
+  const [size, setSize] = useState({ width: 960, height: 300 });
   const [selected, setSelected] = useState(null);
   const last = days.length - 1;
 
@@ -121,14 +127,14 @@ function VisitChart({ days }) {
 
   const { width, height } = size;
   const left = 36;
-  const right = width - 18;
-  const bottom = height - 25;
-  const top = 12;
+  const right = width - 12;
+  const bottom = height - 26;
+  const top = 14;
   const max = Math.max(...days.map(day => day.count));
   const step = Math.max(1, Math.ceil(max * 1.08 / 4));
   const ceiling = step * 4;
   const slot = (right - left) / days.length;
-  const barWidth = slot * .48;
+  const barWidth = Math.min(28, slot * .56);
   const y = value => bottom - value / ceiling * (bottom - top);
   const x = index => left + (index + .5) * slot;
   const active = days[selected];
@@ -154,27 +160,28 @@ function VisitChart({ days }) {
       <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Lượt khám theo ngày trong 30 ngày gần nhất">
         {Array.from({ length: 5 }, (_, index) => index * step).map(value => (
           <g key={value}>
-            {value > 0 && <line className="ao-grid-line" x1={left} x2={right} y1={y(value)} y2={y(value)} />}
-            <text className="ao-chart-y-label" x={left - 8} y={y(value) + 4} textAnchor="end">{formatCount.format(value)}</text>
+            <line className={value > 0 ? "ao-grid-line" : "ao-axis-line"} x1={left} x2={right} y1={y(value)} y2={y(value)} />
+            <text className="ao-chart-y-label" x={left - 10} y={y(value) + 4} textAnchor="end">{formatCount.format(value)}</text>
           </g>
         ))}
         <g onPointerLeave={() => setSelected(null)}>
           {days.map(({ date, weekday, count }, index) => (
             <g key={date} onPointerEnter={() => setSelected(index)} onPointerDown={() => setSelected(index)}>
               <rect className="ao-chart-bar" data-weekend={weekday === 0 || weekday === 6} data-active={selected === index}
+                data-today={index === last}
                 x={x(index) - barWidth / 2} y={y(count)} width={barWidth} height={bottom - y(count)}
-                rx="4" opacity={selected !== null && selected !== index ? .4 : 1} />
+                rx="5" opacity={selected !== null && selected !== index ? .35 : 1} />
               <rect x={left + index * slot} y={top} width={slot} height={bottom - top} fill="transparent" aria-hidden="true" />
             </g>
           ))}
         </g>
         {[0, 7, 14, 21, last].map(index => (
-          <text className="ao-chart-x-label" key={index} x={x(index)} y={height - 5} textAnchor="middle">{dayLabel(days[index].date)}</text>
+          <text className="ao-chart-x-label" key={index} x={x(index)} y={height - 6} textAnchor="middle">{dayLabel(days[index].date)}</text>
         ))}
       </svg>
       {active && (
         <div className="ao-chart-tooltip" aria-hidden="true"
-          style={{ left: Math.max(104, Math.min(width - 104, x(selected))), top: Math.max(0, y(active.count) - 36) }}>
+          style={{ left: Math.max(104, Math.min(width - 104, x(selected))), top: Math.max(0, y(active.count) - 40) }}>
           {detail}
         </div>
       )}
@@ -183,7 +190,7 @@ function VisitChart({ days }) {
   );
 }
 
-function VisitOverview({ visits }) {
+function VisitOverview({ visits, reloadKey }) {
   const headingId = useId();
   const [period] = useState(visitPeriod);
   const [view, setView] = useState({ status: "loading" });
@@ -199,7 +206,7 @@ function VisitOverview({ visits }) {
         if (!controller.signal.aborted) setView({ status: "error" });
       });
     return () => controller.abort();
-  }, [period, visits]);
+  }, [period, visits, reloadKey]);
 
   const report = view.report;
   const loading = visits === undefined && view.status === "loading";
@@ -209,13 +216,14 @@ function VisitOverview({ visits }) {
   const days = ready ? buildVisitDays(period, visits ?? report?.daily ?? [], demoOnly) : [];
   const total = days.reduce((sum, day) => sum + day.count, 0);
   const highest = total > 0 ? days.reduce((peak, day) => day.count > peak.count ? day : peak) : null;
+  const today = days[days.length - 1];
 
   return (
-    <section id="ao-visits" className="ao-visits" aria-labelledby={headingId} aria-busy={loading}>
-      <header className="ao-visits-header">
+    <section id="ao-visits" className="ao-card ao-visits" aria-labelledby={headingId} aria-busy={loading}>
+      <header className="ao-card-header">
         <div>
           <h2 id={headingId}>Lượt khám 30 ngày gần nhất</h2>
-          <p>
+          <p className="ao-card-sub">
             <span>{dayLabel(period.fromDate)} – {dayLabel(period.toDate)}/{period.toDate.slice(0, 4)}</span>
             {demoOnly && <span className="ao-demo">Dữ liệu minh họa</span>}
           </p>
@@ -230,6 +238,7 @@ function VisitOverview({ visits }) {
             <div><dt>Tổng lượt</dt><dd><AnimatedCount value={total} /></dd></div>
             <div><dt>Trung bình / ngày</dt><dd><AnimatedCount value={Math.round(total / periodLength * 10) / 10} /></dd></div>
             <div><dt>Ngày cao nhất</dt><dd><AnimatedCount value={highest.count} /> <time dateTime={highest.date}>{dayLabel(highest.date)}</time></dd></div>
+            <div className="ao-stat-today"><dt>Hôm nay</dt><dd><AnimatedCount value={today.count} /></dd></div>
           </dl>
           <ul className="ao-chart-legend" aria-label="Chú thích biểu đồ">
             <li>Ngày thường</li>
@@ -248,27 +257,57 @@ function VisitOverview({ visits }) {
   );
 }
 
-function useSupportRequests() {
-  const [attempt, setAttempt] = useState(0);
+function useSupportRequests(reloadKey) {
   const [result, setResult] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
     OperationsApi.supportRequests("", { signal: controller.signal, timeout: 8000 })
       .then(requests => {
-        if (!controller.signal.aborted) setResult({ attempt, requests: Array.isArray(requests) ? requests : null });
+        if (!controller.signal.aborted) setResult({ reloadKey, requests: Array.isArray(requests) ? requests : null });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setResult({ attempt, requests: null });
+        if (!controller.signal.aborted) setResult({ reloadKey, requests: null });
       });
     return () => controller.abort();
-  }, [attempt]);
+  }, [reloadKey]);
 
-  return {
-    loading: result?.attempt !== attempt,
-    requests: result?.requests,
-    refresh: () => setAttempt(value => value + 1),
-  };
+  return { loading: result?.reloadKey !== reloadKey, requests: result?.requests };
+}
+
+function useServerHealth(reloadKey) {
+  const [health, setHealth] = useState({ status: "loading" });
+
+  useEffect(() => {
+    let active = true;
+    setHealth(current => current.status === "online" ? current : { status: "loading" });
+    Promise.resolve()
+      .then(() => OperationsApi.health?.())
+      .then(data => {
+        if (active) setHealth(data?.status === "online" ? { status: "online", database: data.database } : { status: "offline" });
+      })
+      .catch(() => {
+        if (active) setHealth({ status: "offline" });
+      });
+    return () => { active = false; };
+  }, [reloadKey]);
+
+  return health;
+}
+
+function SystemStatus({ health }) {
+  const label = health.status === "online"
+    ? "Hệ thống hoạt động"
+    : health.status === "offline" ? "Mất kết nối máy chủ" : "Đang kiểm tra máy chủ";
+  return (
+    <p className="ao-status" data-status={health.status} role="status">
+      <span className="ao-status-dot" aria-hidden="true" />
+      <span>{label}</span>
+      {health.status === "online" && health.database && (
+        <span className="ao-status-db"><Database size={14} aria-hidden="true" /> CSDL {health.database}</span>
+      )}
+    </p>
+  );
 }
 
 function SupportOverview({ loading, requests }) {
@@ -282,11 +321,11 @@ function SupportOverview({ loading, requests }) {
   };
 
   return (
-    <section id="ao-support" className="ao-support" aria-labelledby={headingId}>
-      <header className="ao-support-header">
-        <div className="ao-support-heading">
+    <section id="ao-support" className="ao-card ao-support" aria-labelledby={headingId}>
+      <header className="ao-card-header">
+        <div>
           <h2 id={headingId}>Yêu cầu hỗ trợ</h2>
-          {requests?.length >= 100 && <p className="ao-support-note">Số liệu trong 100 yêu cầu gần nhất.</p>}
+          {requests?.length >= 100 && <p className="ao-card-sub ao-support-note">Số liệu trong 100 yêu cầu gần nhất.</p>}
         </div>
         <Link className="ao-support-link" to="/admin/logs">
           Xem tất cả yêu cầu
@@ -295,12 +334,13 @@ function SupportOverview({ loading, requests }) {
       <div aria-busy={loading}>
         {requests ? (
           <ul className="ao-support-metrics">
-            {supportMetrics.map(({ key, label, icon: Icon }) => (
+            {supportMetrics.map(({ key, label, hint, icon: Icon }) => (
               <li key={key}>
                 <Link to="/admin/logs" className={key === "urgentCount" && summary[key] > 0 ? "ao-kpi ao-support-urgent" : "ao-kpi"}>
                   <span className="ao-icon-chip"><Icon size={19} aria-hidden="true" /></span>
                   <span className="ao-kpi-label">{label}</span>
                   <strong className="ao-kpi-count"><AnimatedCount value={summary[key]} /></strong>
+                  <span className="ao-kpi-hint" aria-hidden="true">{hint}</span>
                 </Link>
               </li>
             ))}
@@ -324,10 +364,9 @@ function WorkGroup({ title, items }) {
       <ul className="ao-work-list">
         {items.map(({ path, title: label, text, icon: Icon }) => (
           <li key={path}>
-            <Link className="ao-work-item" to={path}>
+            <Link className="ao-work-item" to={path} title={text}>
               <span className="ao-icon-chip"><Icon size={19} aria-hidden="true" /></span>
-              <span className="ao-work-copy"><strong>{label}</strong><span>{text}</span></span>
-              <ChevronRight className="ao-work-arrow" size={17} aria-hidden="true" />
+              <strong className="ao-work-title">{label}</strong>
             </Link>
           </li>
         ))}
@@ -337,26 +376,43 @@ function WorkGroup({ title, items }) {
 }
 
 export default function AdminDashboard({ visits }) {
-  const { loading, requests, refresh } = useSupportRequests();
+  const [reloadKey, setReloadKey] = useState(0);
+  const { loading, requests } = useSupportRequests(reloadKey);
+  const health = useServerHealth(reloadKey);
+  const [todayLabel] = useState(() => formatToday.format(clinicNow()));
 
   return (
     <div className="admin-overview">
       <header className="ao-page-header">
-        <h1>Tổng quan quản trị</h1>
-        <button className="ao-secondary-action" type="button" onClick={refresh} disabled={loading}
-          title="Làm mới số yêu cầu hỗ trợ">
-          <RefreshCw size={16} aria-hidden="true" /> Làm mới
-        </button>
+        <div className="ao-page-title">
+          <p className="ao-eyebrow">{todayLabel}</p>
+          <h1>Tổng quan quản trị</h1>
+          <p className="ao-lead">Theo dõi lượt khám, yêu cầu hỗ trợ và đi nhanh tới các chức năng quản trị.</p>
+        </div>
+        <div className="ao-page-actions">
+          <SystemStatus health={health} />
+          <button className="ao-secondary-action" type="button" onClick={() => setReloadKey(value => value + 1)} disabled={loading}
+            title="Tải lại lượt khám, yêu cầu hỗ trợ và trạng thái máy chủ">
+            <RefreshCw size={16} aria-hidden="true" className={loading ? "ao-spin" : undefined} /> Làm mới
+          </button>
+        </div>
       </header>
-      <SupportOverview loading={loading} requests={requests} />
-      <div className="ao-workspace">
-        <VisitOverview visits={visits} />
-        <nav id="ao-shortcuts" className="ao-shortcuts" aria-labelledby="ao-shortcuts-heading">
+
+      <div className="ao-main-grid">
+        <VisitOverview visits={visits} reloadKey={reloadKey} />
+        <SupportOverview loading={loading} requests={requests} />
+      </div>
+
+      <nav id="ao-shortcuts" className="ao-card ao-shortcuts" aria-labelledby="ao-shortcuts-heading">
+        <header className="ao-card-header">
           <h2 id="ao-shortcuts-heading">Truy cập nhanh</h2>
+          <span className="ao-card-sub ao-shortcuts-hint"><ArrowUpRight size={14} aria-hidden="true" /> Mở đúng màn hình cần thao tác</span>
+        </header>
+        <div className="ao-groups">
           <WorkGroup title="Quản trị hệ thống" items={administration} />
           <WorkGroup title="Danh mục phòng khám" items={catalogs} />
-        </nav>
-      </div>
+        </div>
+      </nav>
     </div>
   );
 }
