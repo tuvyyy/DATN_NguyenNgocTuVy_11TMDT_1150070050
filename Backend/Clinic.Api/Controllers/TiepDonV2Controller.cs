@@ -1811,6 +1811,33 @@ public partial class TiepDonV2Controller : ControllerBase
             q = q.Where(h => h.IdKhuTiepDonNavigation != null && h.IdKhuTiepDonNavigation.MaKhu == maKhu);
         }
 
+        // Đánh số theo toàn bộ hàng tiếp đón, nhưng chỉ tải chi tiết cho hồ sơ thuộc tab.
+        var timeline = await q.Select(h => new
+        {
+            h.Id, h.NgayTao, h.IdKhuTiepDon, h.IdQuayTiepDon, h.TrangThai
+        }).ToListAsync();
+        var statusFilter = string.IsNullOrWhiteSpace(query.Status) ||
+            string.Equals(query.Status, "ALL", StringComparison.OrdinalIgnoreCase)
+            ? null : _status.NormalizeStatus(query.Status);
+        bool MatchesTab(string? value)
+        {
+            var status = _status.NormalizeStatus(value);
+            if (statusFilter != null && status != statusFilter) return false;
+            if (encounterId.HasValue) return true;
+            return tab switch
+            {
+                "cancelled" => status == HoSoTrangThaiService.DaHuy,
+                "completed" => status is HoSoTrangThaiService.DaKham or HoSoTrangThaiService.DaDong,
+                "pending" => _status.IsPendingCarryOverStatus(status),
+                "today" => _status.IsProcessingTabStatus(status) || _status.IsPendingCarryOverStatus(status),
+                _ => _status.IsProcessingTabStatus(status)
+            };
+        }
+
+        var hoSoIds = timeline.Where(h => MatchesTab(h.TrangThai)).Select(h => h.Id).ToArray();
+        if (hoSoIds.Length == 0) return new List<object>();
+        q = q.Where(h => hoSoIds.Contains(h.Id));
+
         var rawRows = await q
             .Select(h => new
             {
@@ -1819,17 +1846,6 @@ public partial class TiepDonV2Controller : ControllerBase
                 h.TrangThai,
                 h.NgayTao,
                 h.GhiChu,
-                Appointment = h.LanKhams
-                    .Where(visit => visit.IdDatLichNavigation != null)
-                    .OrderBy(visit => visit.Id)
-                    .Select(visit => new
-                    {
-                        visit.IdDatLichNavigation!.Id,
-                        visit.IdDatLichNavigation.MaDatLich,
-                        visit.IdDatLichNavigation.Ngay,
-                        visit.IdDatLichNavigation.GioBatDau
-                    })
-                    .FirstOrDefault(),
                 h.IdKhuTiepDon,
                 KhuMa = h.IdKhuTiepDonNavigation != null ? h.IdKhuTiepDonNavigation.MaKhu : null,
                 KhuTen = h.IdKhuTiepDonNavigation != null ? h.IdKhuTiepDonNavigation.TenKhu : null,
@@ -1858,13 +1874,28 @@ public partial class TiepDonV2Controller : ControllerBase
             })
             .ToListAsync();
 
-        var hoSoIds = rawRows.Select(x => x.Id).ToList();
-        var roomByHoSo = await _db.LanKhams
-            .Where(l => l.IdHoSo.HasValue && hoSoIds.Contains(l.IdHoSo.Value) && l.IdPhong.HasValue)
-            .Join(_db.PhongKhams, l => l.IdPhong, p => p.Id, (l, p) => new { l.IdHoSo, p.TenPhong })
+        // Tránh sắp xếp toàn bộ lịch hẹn khi nối với các cột hồ sơ và bệnh nhân.
+        var visits = await _db.LanKhams
+            .Where(l => l.IdHoSo.HasValue && hoSoIds.Contains(l.IdHoSo.Value)
+                && (l.IdPhong.HasValue || l.IdDatLich.HasValue))
+            .Select(l => new
+            {
+                l.Id, l.IdHoSo,
+                TenPhong = l.IdPhongNavigation == null ? null : l.IdPhongNavigation.TenPhong,
+                Appointment = l.IdDatLichNavigation == null ? null : new
+                {
+                    l.IdDatLichNavigation.Id,
+                    l.IdDatLichNavigation.MaDatLich,
+                    l.IdDatLichNavigation.Ngay,
+                    l.IdDatLichNavigation.GioBatDau
+                }
+            })
             .ToListAsync();
 
-        var roomLookup = roomByHoSo
+        var appointments = visits.Where(v => v.Appointment != null)
+            .GroupBy(v => v.IdHoSo!.Value)
+            .ToDictionary(g => g.Key, g => g.MinBy(v => v.Id)!.Appointment);
+        var roomLookup = visits.Where(v => v.TenPhong != null)
             .GroupBy(x => x.IdHoSo!.Value)
             .ToDictionary(
                 g => g.Key,
@@ -1874,36 +1905,27 @@ public partial class TiepDonV2Controller : ControllerBase
                     .Distinct(StringComparer.OrdinalIgnoreCase))
             );
 
-        var sttLookup = rawRows
+        var sttLookup = timeline
             .OrderBy(x => x.NgayTao)
             .ThenBy(x => x.Id)
-            .GroupBy(x => new
-            {
-                Ngay = x.NgayTao?.Date,
-                Khu = x.IdKhuTiepDon,
-                Quay = x.IdQuayTiepDon
-            })
-            .SelectMany(g => g.Select((row, index) => new
-            {
-                row.Id,
-                Stt = index + 1,
-                MaStt = $"{(string.IsNullOrWhiteSpace(row.KhuMa) ? "KHU" : row.KhuMa)}-{index + 1:000}"
-            }))
-            .ToDictionary(x => x.Id, x => new { x.Stt, x.MaStt });
+            .GroupBy(x => new { Ngay = x.NgayTao?.Date, x.IdKhuTiepDon, x.IdQuayTiepDon })
+            .SelectMany(g => g.Select((row, index) => new { row.Id, Stt = index + 1 }))
+            .ToDictionary(x => x.Id, x => x.Stt);
 
         var currentRole = GetCurrentRoleCode();
         var mapped = rawRows.Select(row =>
         {
             var meta = DeserializeEncounterMeta(row.GhiChu);
             var status = _status.NormalizeStatus(row.TrangThai);
-            sttLookup.TryGetValue(row.Id, out var sttInfo);
+            var stt = sttLookup[row.Id];
+            appointments.TryGetValue(row.Id, out var appointment);
 
             return new
             {
                 id = row.Id,
                 maHs = row.MaHs,
-                sttTiepDon = sttInfo?.Stt,
-                maSttTiepDon = sttInfo?.MaStt,
+                sttTiepDon = stt,
+                maSttTiepDon = $"{(string.IsNullOrWhiteSpace(row.KhuMa) ? "KHU" : row.KhuMa)}-{stt:000}",
                 trangThai = status,
                 ngayTao = row.NgayTao,
                 loaiKham = meta.LoaiKham,
@@ -1914,8 +1936,8 @@ public partial class TiepDonV2Controller : ControllerBase
                 doiTuongThanhToan = meta.DoiTuongThanhToan,
                 ghiChuTiepDon = meta.GhiChuTiepDon,
                 lyDoTaoThemLuotTrongNgay = meta.LyDoTaoThemLuotTrongNgay,
-                appointmentCode = row.Appointment?.MaDatLich ?? meta.AppointmentCode,
-                appointment = row.Appointment,
+                appointmentCode = appointment?.MaDatLich ?? meta.AppointmentCode,
+                appointment,
                 mucDoDau = meta.MucDoDau,
                 lyDoChuyenKhu = meta.LyDoChuyenKhu,
                 khuTiepDon = BuildAreaDto(row.IdKhuTiepDon, row.KhuMa ?? meta.MaKhuTiepDon, row.KhuTen ?? meta.TenKhuTiepDon),
@@ -1956,23 +1978,6 @@ public partial class TiepDonV2Controller : ControllerBase
         }).ToList();
 
         IEnumerable<dynamic> filtered = mapped;
-
-        filtered = encounterId.HasValue ? filtered : tab switch
-        {
-            "cancelled" => filtered.Where(x => x.trangThai == HoSoTrangThaiService.DaHuy),
-            "completed" => filtered.Where(x => x.trangThai is HoSoTrangThaiService.DaKham or HoSoTrangThaiService.DaDong),
-            "pending" => filtered.Where(x => _status.IsPendingCarryOverStatus((string?)x.trangThai)),
-            "today" => filtered.Where(x =>
-                _status.IsProcessingTabStatus((string?)x.trangThai) ||
-                _status.IsPendingCarryOverStatus((string?)x.trangThai)),
-            _ => filtered.Where(x => _status.IsProcessingTabStatus((string?)x.trangThai))
-        };
-
-        if (!string.IsNullOrWhiteSpace(query.Status) && !string.Equals(query.Status, "ALL", StringComparison.OrdinalIgnoreCase))
-        {
-            var status = _status.NormalizeStatus(query.Status);
-            filtered = filtered.Where(x => x.trangThai == status);
-        }
 
         if (!string.IsNullOrWhiteSpace(query.LoaiKham))
         {

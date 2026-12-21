@@ -537,6 +537,15 @@ try
     intake.ThongTinTiepDon.DoiTuongThanhToan = "Tự phí";
     var encounter = await Request(reception, HttpMethod.Post, receptionSavePath, intake, "Check-in, lưu hồ sơ và sinh hiệu", 200);
     var encounterId = encounter["encounter"]!["id"]!.GetValue<long>();
+    var listToday = await Request(reception, HttpMethod.Get, "/api/tiepdon/v2/encounters?tab=today", null,
+        "Tiếp đón tải hồ sơ hôm nay", 200);
+    Check(listToday["items"]!.AsArray().Any(x => x!["id"]!.GetValue<long>() == encounterId
+        && x["appointmentCode"]?.ToString() == appointmentCode && x["sttTiepDon"]!.GetValue<int>() > 0),
+        "Danh sách giữ mã lịch hẹn và số thứ tự");
+    var listPending = await Request(reception, HttpMethod.Get, "/api/tiepdon/v2/encounters?tab=pending", null,
+        "Tiếp đón tải hồ sơ chờ từ ngày trước", 200);
+    Check(!listPending["items"]!.AsArray().Any(x => x!["id"]!.GetValue<long>() == encounterId),
+        "Hồ sơ mới không lặp trong danh sách từ ngày trước");
     var encounterMeta = await db.HoSoBenhAns.Where(h => h.Id == encounterId).Select(h => h.GhiChu).SingleAsync();
     var savedMeta = JsonNode.Parse(encounterMeta!["[RECEPTION_META]".Length..])!.AsObject();
     Check(savedMeta["paymentObject"]!.GetValue<string>() == "Tự phí" && !savedMeta.ContainsKey("insurance"),
