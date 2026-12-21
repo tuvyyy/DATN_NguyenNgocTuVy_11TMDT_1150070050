@@ -9,7 +9,7 @@ Dự án được xây dựng trong khuôn khổ đồ án tốt nghiệp của 
 | Phân hệ | Chức năng |
 | --- | --- |
 | Tiếp đón | Tra cứu, tạo và cập nhật bệnh nhân; kiểm tra trùng thông tin; lập hồ sơ trong ngày; ghi sinh hiệu; quản lý khu và quầy tiếp đón. |
-| Đăng ký dịch vụ | Chọn dịch vụ, phòng khám theo khu; lập phiếu dịch vụ; tính tiền và đưa người bệnh vào hàng đợi sau khi thanh toán. |
+| Chọn phòng | Tiếp đón chọn phòng theo khu và đưa bệnh nhân vào hàng chờ. Bác sĩ chọn dịch vụ khám khi nhận lượt. |
 | Khám bệnh | Nhận lượt khám, xem lịch sử, ghi chẩn đoán và kết quả khám; chỉ định cận lâm sàng; kê đơn; kết luận và hẹn tái khám. |
 | Cận lâm sàng | Nhận chỉ định, nhập kết quả, duyệt và gửi kết quả; xuất phiếu kết quả PDF. |
 | Thu ngân | Quản lý hóa đơn khám, cận lâm sàng và thuốc; xác nhận thanh toán; tích hợp VNPay. |
@@ -19,25 +19,42 @@ Dự án được xây dựng trong khuôn khổ đồ án tốt nghiệp của 
 
 ### Quy trình nghiệp vụ
 
-```text
-Tiếp đón và ghi sinh hiệu
-          ↓
-Đăng ký dịch vụ, chọn phòng khám
-          ↓
-Thanh toán tiền khám → Hàng đợi bác sĩ
-                              ↓
-                         Bác sĩ khám
-                              ↓
-            Chỉ định cận lâm sàng (nếu có)
-                              ↓
-            Thanh toán → Thực hiện → Trả kết quả
-                              ↓
-                Kết luận, kê đơn, hẹn tái khám
-                              ↓
-                Thanh toán tiền thuốc (nếu có)
-```
+1. Tiếp đón tra cứu bệnh nhân, lập hồ sơ trong ngày, ghi sinh hiệu và chọn phòng. Lượt khám vào hàng chờ của phòng.
+2. Bác sĩ nhận lượt và chọn dịch vụ khám. Hệ thống lập hóa đơn phí khám. Thu ngân có thể thu phí song song với quá trình khám.
+3. Khi bác sĩ chỉ định dịch vụ kỹ thuật (DVKT), thu ngân thu tiền DVKT. Chỉ định đã thanh toán mới xuất hiện trong hàng chờ của kỹ thuật viên (KTV).
+4. KTV nhận chỉ định, thực hiện, nhập và duyệt kết quả. Với CT, bác sĩ đọc CT phải xác nhận trước khi KTV gửi kết quả cho bác sĩ khám.
+5. Bác sĩ xem kết quả, kết luận, kê đơn và hẹn tái khám nếu cần. Thu ngân thu tiền thuốc nếu có.
 
-Hệ thống kiểm soát trạng thái hồ sơ và quyền thao tác trong từng bước, bao gồm chặn trùng hồ sơ đang hoạt động, kiểm tra khu/phòng, kiểm tra thanh toán và chặn kết luận khi còn cận lâm sàng chưa hoàn tất.
+## Chuẩn bị buổi trình diễn
+
+Chỉ dùng **DACN** trên `lpc:.\SQLEXPRESS`. Chạy các lệnh PowerShell từ thư mục gốc dự án với Windows Authentication và công cụ `sqlcmd`.
+
+1. Chạy một lần `.\Database\Update-DACN.ps1`. Script tạo và kiểm tra bản sao lưu trong thư mục backup của SQL Server trước khi cập nhật biểu mẫu và chính sách.
+2. Sáng hôm trình diễn, chạy lệnh dưới đây để đặt lại ba ca về ngày hiện tại.
+
+   ```powershell
+   sqlcmd -S 'lpc:.\SQLEXPRESS' -d DACN -E -C -I -b -f 65001 -i .\Database\SqlScripts\2026-12-21_seed_demo_show.sql
+   ```
+
+3. Chạy `.\Database\Start-Api-DACN.ps1`. Kiểm tra [health](https://localhost:7007/api/operations/health) trả về `"database":"DACN"` trước khi mở [Swagger](https://localhost:7007/swagger). Nếu tên khác, dừng API và kiểm tra cấu hình.
+4. Đăng nhập quản trị, mở trang chính sách, chọn **Khởi tạo** nếu chưa có dữ liệu và kiểm tra đủ CS01–CS08.
+5. Dùng các tài khoản sau trên DACN.
+
+| Vai trò | Tên đăng nhập | Thao tác |
+| --- | --- | --- |
+| Tiếp đón | `recep1` | Tiếp đón lại DEMO-SHOW-C trong ngày để kiểm tra BR01 (HTTP 409). |
+| Bác sĩ | `doctor1`, `doctor2` | doctor1 mở hàng chờ PK02 để nhận DEMO-SHOW-A. doctor2 mở danh sách đọc CT để xác nhận DEMO-SHOW-B. |
+| Thu ngân | `cashier1` | Thu phí khám và DVKT cho A. |
+| KTV | `shot_ktv` | Nhận DVKT đã thu của A và gửi kết quả CT của B sau xác nhận. |
+| Quản trị | `admin@example.com` | Kiểm tra chính sách. |
+
+## Giới hạn đã biết
+
+- BR04 trả HTTP 400 khi bác sĩ thao tác lượt ngoài phòng được gán.
+- BR05 cho phép kết luận khi thiếu sinh hiệu nếu bác sĩ xác nhận.
+- ADMIN có thể hủy lượt đang khám.
+- BR06 trả HTTP 400 cho người thu sau khi hai người cùng thu một hóa đơn.
+- Danh sách bác sĩ đọc CT cấu hình qua `Clinic:CtReviewerIds` trong appsettings, chưa có màn hình quản trị.
 
 ## Công nghệ sử dụng
 
@@ -264,7 +281,7 @@ dotnet run --project .\Tests\ClinicWorkflow.Checks\ClinicWorkflow.Checks.csproj
 
 Bộ kiểm thử này chạy trên Windows, kết nối instance `.\SQLEXPRESS` bằng Windows Authentication. Tài khoản chạy cần quyền tạo và xóa database kiểm thử. Chương trình tạo database riêng có tiền tố `DACN_E2E_`, chạy quy trình với dữ liệu mô phỏng rồi xóa database đó; kết quả được ghi vào `TestResults/`.
 
-Lần kiểm tra gần nhất: **27 kiểm thử frontend, 59 kiểm tra thuật toán/API/Swagger và 76 kiểm tra quy trình/bộ nạp lịch sử đều đạt**. Bộ kiểm thử quy trình bao gồm hai yêu cầu thanh toán đồng thời và kiểm tra giao diện không thể bỏ qua quy định thu phí trước. Build backend/frontend thành công; mã nguồn vẫn còn một số cảnh báo compiler và lint.
+Thêm `-- --local-results` vào lệnh kiểm thử quy trình để lưu kết quả trong thư mục build của dự án kiểm thử. Bộ kiểm thử bao gồm kiểm tra hàng chờ KTV trước và sau khi thu tiền.
 
 ## Tệp phát sinh khi sử dụng
 
