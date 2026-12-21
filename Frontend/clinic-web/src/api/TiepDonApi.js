@@ -1,10 +1,7 @@
 import axios from "axios";
 import { deepNormalizeVietnamese, normalizeVietnameseText } from "../utils/textCodec";
 
-const API_BASES = [
-  "https://localhost:7007",
-  "http://localhost:5006",
-];
+const API_BASE = "https://localhost:7007";
 
 const getTokenFromUserInfo = () => {
   const read = (storage) => {
@@ -72,12 +69,11 @@ const notifySessionExpired = (payload) => {
   window.dispatchEvent(new CustomEvent("tiuv:session-expired", { detail: { message } }));
 };
 
-const requestWithFallback = async (
+const requestReception = async (
   method,
   path,
   { params, data, headers, timeout = 15000, responseType } = {}
 ) => {
-  let lastError;
   const authHeaders = withAuth(headers);
 
   if (!authHeaders.Authorization) {
@@ -91,34 +87,26 @@ const requestWithFallback = async (
     };
   }
 
-  for (const base of API_BASES) {
-    try {
-      const response = await axios({
-        method,
-        url: `${base}${path}`,
-        params,
-        data,
-        timeout,
-        responseType,
-        headers: authHeaders,
-        validateStatus: () => true,
-      });
+  const response = await axios({
+    method,
+    url: `${API_BASE}${path}`,
+    params,
+    data,
+    timeout,
+    responseType,
+    headers: authHeaders,
+    validateStatus: () => true,
+  });
 
-      if (response?.data !== undefined) {
-        response.data = deepNormalizeVietnamese(response.data);
-      }
-
-      if (response.status === 401) {
-        notifySessionExpired(response.data);
-      }
-
-      return response;
-    } catch (err) {
-      lastError = err;
-    }
+  if (response?.data !== undefined) {
+    response.data = deepNormalizeVietnamese(response.data);
   }
 
-  throw lastError;
+  if (response.status === 401) {
+    notifySessionExpired(response.data);
+  }
+
+  return response;
 };
 
 const normalizePaged = (payload) => {
@@ -154,7 +142,7 @@ const TIEP_DON_V2_BASE = "/api/tiepdon/v2";
 
 export const lookupPatientV2 = async (params = {}) => {
   try {
-    const res = await requestWithFallback("get", `${TIEP_DON_V2_BASE}/patients/lookup`, { params });
+    const res = await requestReception("get", `${TIEP_DON_V2_BASE}/patients/lookup`, { params });
     return res;
   } catch (err) {
     console.error("[TiepDonApi.lookupPatientV2]", err);
@@ -163,20 +151,20 @@ export const lookupPatientV2 = async (params = {}) => {
 };
 
 export const listAppointmentsV2 = (params) =>
-  requestWithFallback("get", `${TIEP_DON_V2_BASE}/appointments`, { params });
+  requestReception("get", `${TIEP_DON_V2_BASE}/appointments`, { params });
 
 export const createAppointmentV2 = (data) =>
-  requestWithFallback("post", `${TIEP_DON_V2_BASE}/appointments`, { data });
+  requestReception("post", `${TIEP_DON_V2_BASE}/appointments`, { data });
 
 export const getAppointmentV2 = (id) =>
-  requestWithFallback("get", `${TIEP_DON_V2_BASE}/appointments/${id}`);
+  requestReception("get", `${TIEP_DON_V2_BASE}/appointments/${id}`);
 
 export const getReceptionEncounterV2 = (id) =>
-  requestWithFallback("get", `${TIEP_DON_V2_BASE}/encounters/${id}/reception`);
+  requestReception("get", `${TIEP_DON_V2_BASE}/encounters/${id}/reception`);
 
 export const upsertPatientV2 = async (payload) => {
   try {
-    const res = await requestWithFallback("post", `${TIEP_DON_V2_BASE}/patients/upsert`, {
+    const res = await requestReception("post", `${TIEP_DON_V2_BASE}/patients/upsert`, {
       data: payload,
       headers: { "Content-Type": "application/json" },
     });
@@ -189,7 +177,7 @@ export const upsertPatientV2 = async (payload) => {
 
 export const saveEncounterV2 = async (payload) => {
   try {
-    const res = await requestWithFallback("post", `${TIEP_DON_V2_BASE}/encounters/save`, {
+    const res = await requestReception("post", `${TIEP_DON_V2_BASE}/encounters/save`, {
       data: payload,
       headers: { "Content-Type": "application/json" },
     });
@@ -202,7 +190,7 @@ export const saveEncounterV2 = async (payload) => {
 
 export const getEncounterListV2 = async (query = {}) => {
   try {
-    const res = await requestWithFallback("get", `${TIEP_DON_V2_BASE}/encounters`, { params: query });
+    const res = await requestReception("get", `${TIEP_DON_V2_BASE}/encounters`, { params: query, timeout: 45000 });
     if (res.status >= 400) {
       return {
         ...normalizePaged(null),
@@ -220,18 +208,20 @@ export const getEncounterListV2 = async (query = {}) => {
       error: "",
     };
   } catch (err) {
-    console.error("[TiepDonApi.getEncounterListV2]", err);
+    const timedOut = err?.code === "ECONNABORTED" || err?.code === "ETIMEDOUT";
     return {
       ...normalizePaged(null),
       status: 0,
-      error: "Không kết nối được API tiếp đón.",
+      error: timedOut
+        ? "Danh sách tiếp đón tải quá lâu. Vui lòng thử lại."
+        : "Không kết nối được API tiếp đón qua HTTPS. Kiểm tra kết nối tới localhost:7007.",
     };
   }
 };
 
 export const getEncounterStatsV2 = async (query = {}) => {
   try {
-    const res = await requestWithFallback("get", `${TIEP_DON_V2_BASE}/stats`, { params: query });
+    const res = await requestReception("get", `${TIEP_DON_V2_BASE}/stats`, { params: query });
     if (res.status >= 400) return null;
     return res.data || null;
   } catch (err) {
@@ -242,7 +232,7 @@ export const getEncounterStatsV2 = async (query = {}) => {
 
 export const cancelEncounterV2 = async (encounterId, payload) => {
   try {
-    const res = await requestWithFallback("patch", `${TIEP_DON_V2_BASE}/encounters/${encounterId}/cancel`, {
+    const res = await requestReception("patch", `${TIEP_DON_V2_BASE}/encounters/${encounterId}/cancel`, {
       data: payload,
       headers: { "Content-Type": "application/json" },
     });
@@ -255,7 +245,7 @@ export const cancelEncounterV2 = async (encounterId, payload) => {
 
 export const requestAreaTransferV2 = async (encounterId, payload) => {
   try {
-    return await requestWithFallback("patch", `${TIEP_DON_V2_BASE}/encounters/${encounterId}/transfer/request`, {
+    return await requestReception("patch", `${TIEP_DON_V2_BASE}/encounters/${encounterId}/transfer/request`, {
       data: payload,
       headers: { "Content-Type": "application/json" },
     });
@@ -267,7 +257,7 @@ export const requestAreaTransferV2 = async (encounterId, payload) => {
 
 export const acceptAreaTransferV2 = async (encounterId, payload = {}) => {
   try {
-    return await requestWithFallback("patch", `${TIEP_DON_V2_BASE}/encounters/${encounterId}/transfer/accept`, {
+    return await requestReception("patch", `${TIEP_DON_V2_BASE}/encounters/${encounterId}/transfer/accept`, {
       data: payload,
       headers: { "Content-Type": "application/json" },
     });
@@ -279,7 +269,7 @@ export const acceptAreaTransferV2 = async (encounterId, payload = {}) => {
 
 export const cancelAreaTransferV2 = async (encounterId, payload) => {
   try {
-    return await requestWithFallback("patch", `${TIEP_DON_V2_BASE}/encounters/${encounterId}/transfer/cancel`, {
+    return await requestReception("patch", `${TIEP_DON_V2_BASE}/encounters/${encounterId}/transfer/cancel`, {
       data: payload,
       headers: { "Content-Type": "application/json" },
     });
@@ -291,7 +281,7 @@ export const cancelAreaTransferV2 = async (encounterId, payload) => {
 
 export const getEncounterTimelineV2 = async (encounterId, limit = 120) => {
   try {
-    const res = await requestWithFallback("get", `${TIEP_DON_V2_BASE}/encounters/${encounterId}/timeline`, {
+    const res = await requestReception("get", `${TIEP_DON_V2_BASE}/encounters/${encounterId}/timeline`, {
       params: { limit },
     });
 
@@ -323,7 +313,7 @@ export const getEncounterTimelineV2 = async (encounterId, limit = 120) => {
 
 export const getExamTicketV2 = async (encounterId) => {
   try {
-    const res = await requestWithFallback("get", `${TIEP_DON_V2_BASE}/encounters/${encounterId}/exam-ticket`);
+    const res = await requestReception("get", `${TIEP_DON_V2_BASE}/encounters/${encounterId}/exam-ticket`);
     return res;
   } catch (err) {
     console.error("[TiepDonApi.getExamTicketV2]", err);
@@ -333,7 +323,7 @@ export const getExamTicketV2 = async (encounterId) => {
 
 export const getReceptionDictionariesV2 = async () => {
   try {
-    const res = await requestWithFallback("get", `${TIEP_DON_V2_BASE}/dictionaries`);
+    const res = await requestReception("get", `${TIEP_DON_V2_BASE}/dictionaries`);
     if (res.status >= 400) return null;
     return res.data || null;
   } catch (err) {
@@ -344,7 +334,7 @@ export const getReceptionDictionariesV2 = async () => {
 
 export const getReceptionAreasV2 = async () => {
   try {
-    const res = await requestWithFallback("get", `${TIEP_DON_V2_BASE}/areas`);
+    const res = await requestReception("get", `${TIEP_DON_V2_BASE}/areas`);
     if (res.status >= 400) return null;
     return res.data || null;
   } catch (err) {
@@ -358,7 +348,7 @@ export const searchWardLocationsV2 = async (q, limit = 12) => {
     const keyword = (q || "").toString().trim();
     if (!keyword) return { ok: true, status: 200, data: [] };
 
-    const res = await requestWithFallback("get", `${TIEP_DON_V2_BASE}/locations/wards`, {
+    const res = await requestReception("get", `${TIEP_DON_V2_BASE}/locations/wards`, {
       params: { q: keyword, limit },
     });
 
@@ -390,7 +380,7 @@ export const searchWardLocationsV2 = async (q, limit = 12) => {
 
 export const exportEncounterV2 = async (query = {}) => {
   try {
-    return await requestWithFallback("get", `${TIEP_DON_V2_BASE}/export`, {
+    return await requestReception("get", `${TIEP_DON_V2_BASE}/export`, {
       params: query,
       responseType: "blob",
       timeout: 45000,
@@ -407,17 +397,17 @@ export const exportEncounterV2 = async (query = {}) => {
 // -------------------------------
 
 export const getExamRoomV2 = (encounterId) =>
-  requestWithFallback("get", `/api/tiepdon/v2/encounters/${encounterId}/exam-room`).catch(() => null);
+  requestReception("get", `/api/tiepdon/v2/encounters/${encounterId}/exam-room`).catch(() => null);
 
 export const assignExamRoomV2 = (encounterId, idPhong) =>
-  requestWithFallback("post", `/api/tiepdon/v2/encounters/${encounterId}/exam-room`, {
+  requestReception("post", `/api/tiepdon/v2/encounters/${encounterId}/exam-room`, {
     data: { idPhong },
     headers: { "Content-Type": "application/json" },
   }).catch(() => null);
 
 export const changeQueueRoomV2 = async (encounterId, visitId, payload) => {
   try {
-    return await requestWithFallback("patch", `/api/chidinh/v2/encounters/${encounterId}/visits/${visitId}/room`, {
+    return await requestReception("patch", `/api/chidinh/v2/encounters/${encounterId}/visits/${visitId}/room`, {
       data: payload,
       headers: { "Content-Type": "application/json" },
     });
