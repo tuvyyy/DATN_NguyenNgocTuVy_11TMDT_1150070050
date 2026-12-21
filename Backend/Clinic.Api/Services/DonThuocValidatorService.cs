@@ -80,22 +80,21 @@ namespace Clinic.Api.Services
         // ======================================================
         // 3️⃣ CHECK CHỐNG CHỈ ĐỊNH THEO BỆNH
         // ======================================================
-        public async Task<List<string>> CheckChongChiDinh(long? idBenh, List<long> ids)
+        private async Task<List<string>> CheckChongChiDinh(long[] diagnoses, List<long> ids)
         {
             var errors = new List<string>();
-            if (idBenh == null) return errors;
+            if (diagnoses.Length == 0) return errors;
 
             var ccd = await _db.ChongChiDinhBenhThuocs
-                .Where(x => x.IdBenh == idBenh)
+                .Where(x => diagnoses.Contains(x.IdBenh) && ids.Contains(x.IdThuoc)
+                            && _db.Benhs.Any(b => b.Id == x.IdBenh))
                 .Include(x => x.IdThuocNavigation)
                 .Include(x => x.IdBenhNavigation)
                 .ToListAsync();
 
-            var trung = ccd.Where(x => ids.Contains(x.IdThuoc)).ToList();
-
-            if (trung.Any())
+            if (ccd.Count > 0)
             {
-                string msg = string.Join(", ", trung.Select(x =>
+                string msg = string.Join(", ", ccd.Select(x =>
                     $"{x.IdThuocNavigation.Ten} (Không dùng cho bệnh {x.IdBenhNavigation.Ten})"));
 
                 errors.Add("⛔ Chống chỉ định: " + msg);
@@ -212,8 +211,10 @@ namespace Clinic.Api.Services
             warnings.AddRange(w2);
             errors.AddRange(e2);
 
-            var lan = await _db.LanKhams.FirstOrDefaultAsync(x => x.Id == dto.IdLanKham);
-            errors.AddRange(await CheckChongChiDinh(lan?.IdBenh, ids));
+            var savedDiagnosis = await _db.LanKhams.Where(x => x.Id == dto.IdLanKham)
+                .Select(x => x.IdBenh).FirstOrDefaultAsync();
+            var diagnoses = new[] { dto.IdBenh, savedDiagnosis }.OfType<long>().Distinct().ToArray();
+            errors.AddRange(await CheckChongChiDinh(diagnoses, ids));
 
             warnings.AddRange(await CheckQuaLieu(dto.ChiTiet));
 

@@ -1,5 +1,75 @@
 ﻿# Báo cáo chuẩn bị trình diễn ngày 21/12/2026
 
+## Cập nhật ca kê đơn trên nhánh `codex/demo-cases`
+
+Ngày 21/12/2026, nhánh tạo từ `main` tại `cca7a5d`. Các lần ghi dữ liệu trình diễn chỉ dùng `lpc:.\SQLEXPRESS/DACN`. Không sửa Frontend. Giữ nguyên tên thuốc, hạn dùng, trạng thái hoạt động và tồn kho.
+
+### Bản sao lưu
+
+Thư mục `C:\Program Files\Microsoft SQL Server\MSSQL16.SQLEXPRESS\MSSQL\Backup`. Trước mỗi lần chạy, SQL Server đã thực hiện `BACKUP DATABASE [DACN] WITH COPY_ONLY, CHECKSUM` và xác nhận `The backup set on file 1 is valid.` qua `RESTORE VERIFYONLY WITH CHECKSUM`.
+
+| Trước thao tác | Tệp |
+| --- | --- |
+| Chuẩn hóa lần 1 | `DACN_20261221_113505_091.bak` |
+| Seed lần 1 | `DACN_20261221_113505_690.bak` |
+| Chuẩn hóa lần 2 | `DACN_20261221_113518_498.bak` |
+| Seed lần 2 | `DACN_20261221_113519_115.bak` |
+
+### Số dòng tác động
+
+| Bảng | Xóa lần 1 | Cập nhật lần 1 | Thêm lần 1 | Lần 2 |
+| --- | ---: | ---: | ---: | --- |
+| thuoc | 0 | 35 | 0 | 0 |
+| thuoc_lieu_chuan | 9 | 10 | 25 | 0 |
+| tuong_tac_thuoc | 17 | 4 | 1 | 0 |
+| chong_chi_dinh_benh_thuoc | 16 | 4 | 14 | 0 |
+| benh_nhan_di_ung_thuoc | 0 | 0 | 2 | 0 |
+| benh_nhan | 0 | 3 | 0 | Cập nhật 3 |
+| ho_so_benh_an | 0 | 3 | 0 | Cập nhật 3 |
+| lan_kham | 0 | 2 | 0 | Cập nhật 2 |
+| chi_dinh_dvkt | 0 | 1 | 0 | Cập nhật 1 |
+| hoa_don | 0 | 1 | 0 | Cập nhật 1 |
+| chi_tiet_hoa_don | 0 | 1 | 0 | Cập nhật 1 |
+| dvkt_ket_qua | 0 | 1 | 0 | Cập nhật 1 |
+
+Số cập nhật seed tính cả dòng được gán lại giá trị cũ. Seed giữ ID A/B/C, đặt lại ngày và trạng thái, xóa chẩn đoán chính đã chọn trên hai lượt demo để không mang lỗi chống chỉ định sang lần tập sau. A và B mỗi người có đúng một dòng Penicillin với ghi chú “Nổi mề đay khi dùng Penicillin”.
+
+Đã đối chiếu 33/33 thuốc hoạt động có hoạt chất và hàm lượng, 35/35 thuốc có một dòng ngưỡng. Còn 5 cặp tương tác. B003, B004 và B005 mỗi mã có ba ID. Đã áp dụng cùng quy tắc cho mọi ID tương ứng, tổng cộng 18 dòng chống chỉ định.
+
+### Kiểm thử
+
+- Build `Tests/ClinicWorkflow.Checks` cùng backend bằng cấu hình `DemoCases` đạt 0 lỗi. Giữ nguyên tiến trình API có sẵn trên cổng 7007. Health trả DACN. Cần khởi động lại bằng `Database/Start-Api-DACN.ps1` để tiến trình này nạp mã mới.
+- Bộ mặc định `ClinicWorkflow.Checks --local-results` đạt **306/306**, gồm HTTP POST `/api/DonThuoc/check` cho tám tình huống, bệnh không tồn tại, bệnh đã lưu và GET `/api/thuoc` có ngày hết hạn. Không còn database DACN_E2E_* sau kiểm thử. Không xóa database có sẵn.
+- **HTTP trực tiếp trên DACN chưa chạy** vì không có token bác sĩ. Đã chạy `ValidateFull` chỉ đọc trên DACN với DEMO-SHOW-B. Bảng ghi kết quả HTTP trên database kiểm thử cô lập và số lỗi, cảnh báo thực tế của validator trên DACN. Cột isSafe lấy từ phản hồi HTTP cô lập.
+
+| Ca | Thuốc kiểm tra trên DACN | HTTP cô lập | isSafe | errors DACN | warnings DACN |
+| --- | --- | --- | --- | ---: | ---: |
+| Hợp lệ | Cetirizine 10mg + Vitamin C 500mg | Đạt | true | 0 | 0 |
+| Trùng hoạt chất | Vitamin C 100mg + Vitamin C 500mg | Đạt | false | 1 | 0 |
+| Tương tác mức 3 | Ciprofloxacin + Azithromycin | Đạt | false | 1 | 0 |
+| Tương tác mức 2 | Ciprofloxacin + Calcium D3 | Đạt | true | 0 | 1 |
+| Vượt liều | Ibuprofen 400mg, 4 viên | Đạt | true | 0 | 1 |
+| Dị ứng | Penicillin | Đạt | false | 1 | 0 |
+| Chống chỉ định | B003, Ibuprofen ID 10 và 36 thử riêng với từng ID bệnh 4, 9, 14 | Đạt | false | 1 | 0 |
+| Hết hạn | Amoxicillin 500mg ID 2, hạn 30/06/2026 | Đạt | false | 1 | 0 |
+
+Cetirizine và Tramadol không còn báo trùng hoạt chất. Để lặp lại sau khi seed, chạy lệnh sau. Nếu phiên đã có biến môi trường `CLINIC_DEMO_DOCTOR_TOKEN`, chương trình kiểm tra thêm HTTP trên localhost:7007 và so sánh với validator. Không ghi token vào mã nguồn hoặc báo cáo.
+
+```powershell
+dotnet build Tests/ClinicWorkflow.Checks -c DemoCases -p:NuGetAudit=false
+dotnet Tests/ClinicWorkflow.Checks/bin/DemoCases/net8.0/ClinicWorkflow.Checks.dll --dacn-prescriptions
+```
+
+### Giả định của dữ liệu mẫu
+
+Các ngưỡng chỉ phục vụ demo, chưa được thẩm định để kê đơn thực tế. Danh mục không có thông tin lô để xác định quy cách của Paracetamol, Paracetamol-Codein, B1-B6-B12, Calcium D3 và Vitamin D3. Script ghi rõ quy cách giả lập trong ghi chú liều, giả định Penicillin V đường uống và insulin người. Insulin đổi đơn vị từ viên sang IU. Ngưỡng 0 tắt kiểm tra theo số viên với insulin và morphin tiêm đã ngừng hoạt động.
+
+- Quy tắc mức 3 dựa trên cảnh báo QT của [ciprofloxacin](https://www.dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=c08b37c3-5f01-47ed-9508-02813bbd008b) và [azithromycin](https://www.accessdata.fda.gov/drugsatfda_docs/label/2026/050733s052lbl.pdf). Cảnh báo canxi phân biệt ciprofloxacin trước ít nhất 2 giờ hoặc sau ít nhất 6 giờ theo nhãn ciprofloxacin.
+- Đối chiếu ngưỡng mẫu với [ibuprofen](https://www.nhs.uk/medicines/ibuprofen-for-adults/), [azithromycin](https://www.nhs.uk/medicines/azithromycin/how-and-when-to-take-azithromycin/), [gliclazide](https://www.medicines.org.uk/emc/product/1150/smpc) và quy cách [Calcium D3](https://www.medicines.org.uk/emc/medicine/448/spc).
+- Quy tắc chặn toàn bộ B005 và B004 theo yêu cầu demo đơn giản hóa điều kiện trên nhãn [metformin](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=ed6e6f87-ddd7-4c9d-a263-47154d3a9478) và [codeine](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=62a8b12a-e078-daa1-e063-6294a90a3a28). Mô hình hiện chưa phân biệt mức suy thận hoặc mức độ hen và điều kiện theo dõi.
+
+## Đợt chuẩn bị ban đầu
+
 Nhánh `codex/demo-backend`. Không push hoặc merge. Chỉ thao tác dữ liệu trình diễn trên DACN. Kiểm thử tự động tạo và dọn database tạm theo cơ chế có sẵn.
 
 ## File

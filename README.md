@@ -30,7 +30,7 @@ Dự án được xây dựng trong khuôn khổ đồ án tốt nghiệp của 
 Chỉ dùng **DACN** trên `lpc:.\SQLEXPRESS`. Chạy các lệnh PowerShell từ thư mục gốc dự án với Windows Authentication và công cụ `sqlcmd`.
 
 1. Chạy một lần `.\Database\Update-DACN.ps1`. Script tạo và kiểm tra bản sao lưu trong thư mục backup của SQL Server trước khi cập nhật biểu mẫu và chính sách.
-2. Sáng hôm trình diễn, chạy lệnh dưới đây để đặt lại ba ca về ngày hiện tại.
+2. Danh mục trên DACN đã chuẩn hóa. Khi cần dựng lại, dùng `Database/SqlScripts/2026-12-21_chuan_hoa_thuoc_demo.sql` trước khi seed. Sao lưu DACN và chạy `RESTORE VERIFYONLY` thành công trước mỗi lần thay đổi dữ liệu theo cách trong `Update-DACN.ps1`. Sáng hôm trình diễn, sau khi sao lưu, chạy lệnh sau để đặt lại ba ca về ngày hiện tại.
 
    ```powershell
    sqlcmd -S 'lpc:.\SQLEXPRESS' -d DACN -E -C -I -b -f 65001 -i .\Database\SqlScripts\2026-12-21_seed_demo_show.sql
@@ -47,6 +47,33 @@ Chỉ dùng **DACN** trên `lpc:.\SQLEXPRESS`. Chạy các lệnh PowerShell t�
 | Thu ngân | `cashier1` | Thu phí khám và DVKT cho A. |
 | KTV | `shot_ktv` | Nhận DVKT đã thu của A và gửi kết quả CT của B sau xác nhận. |
 | Quản trị | `admin@example.com` | Kiểm tra chính sách. |
+
+## Kịch bản trình diễn
+
+Dùng dữ liệu giả lập trên DACN. Kiểm tra các đơn trước khi lưu, mỗi lần chỉ chọn một tình huống. Chạy ca vượt liều trước khi chọn bệnh B003 để tránh đồng thời nhận lỗi chống chỉ định. Với ca chống chỉ định, chọn bệnh ở màn hình Khám rồi mở kê đơn khi lượt khám vẫn đang mở.
+
+| Màn hình | Tình huống | Kết quả mong đợi |
+| --- | --- | --- |
+| Kê đơn | Đơn hợp lệ | Cetirizine 10mg và Vitamin C 500mg qua kiểm tra, không có lỗi hoặc cảnh báo. |
+| Kê đơn | Trùng hoạt chất | Chặn Vitamin C 100mg cùng Vitamin C 500mg vì cùng chứa Acid ascorbic. |
+| Kê đơn | Tương tác nghiêm trọng | Chặn Ciprofloxacin 500mg cùng Azithromycin 250mg, báo nguy cơ kéo dài QT ở mức 3. |
+| Kê đơn | Tương tác cần lưu ý | Ciprofloxacin 500mg cùng Calcium D3 tạo cảnh báo giảm hấp thu mức 2, vẫn cho lưu. |
+| Kê đơn | Vượt liều | Ibuprofen 400mg, 4 viên/ngày vượt ngưỡng demo 3 viên. Chỉ cảnh báo. |
+| Kê đơn | Dị ứng | Với DEMO-SHOW-A hoặc DEMO-SHOW-B, chặn Penicillin. |
+| Kê đơn | Chống chỉ định | Sau ca khám Loét dạ dày, chặn Ibuprofen khi kiểm tra đơn dù chưa lưu chẩn đoán. |
+| Kê đơn | Thuốc hết hạn | Amoxicillin 500mg ID 2 vẫn hiển thị, bị chặn vì hết hạn 30/06/2026. |
+| Khám | Viêm họng cho về | Đủ thông tin, lưu được kết luận cho về. |
+| Khám | Loét dạ dày | Chọn bệnh B003 để thử chống chỉ định khi kê đơn. |
+| Khám | Hẹn tái khám 7 ngày | Điền giấy hẹn sau 7 ngày, bác sĩ ký rồi lưu kết luận. |
+| Khám | Thiếu chẩn đoán cuối | Chặn lưu kết luận và yêu cầu nhập chẩn đoán cuối. |
+| Chỉ định | CT ngực | Lưu khi đủ chẩn đoán và yêu cầu. KTV thấy chỉ định sau khi thu tiền. |
+| Chỉ định | CT sọ não | Lưu khi đủ thông tin. Bác sĩ đọc CT phải xác nhận trước khi gửi kết quả. |
+| Chỉ định | Xét nghiệm máu | Sau thanh toán, KTV nhập chỉ số và hệ thống đánh giá theo khoảng tham chiếu. |
+| Chỉ định | CT thiếu chẩn đoán | Chặn lưu và yêu cầu bổ sung chẩn đoán chỉ định. |
+| Kết quả | Bình thường | Mẫu CT không có tổn thương, các chỉ số xét nghiệm trong khoảng tham chiếu. |
+| Kết quả | Bất thường | Mẫu CT ghi nhận tổn thương, chỉ số xét nghiệm ngoài ngưỡng được đánh dấu. |
+
+Ngưỡng cảnh báo và quy cách thuốc giả lập chỉ dùng cho trình diễn. Xem [báo cáo DACN](Database/Bao-cao-DACN.md) để biết giả định và kết quả kiểm tra.
 
 ## Giới hạn đã biết
 

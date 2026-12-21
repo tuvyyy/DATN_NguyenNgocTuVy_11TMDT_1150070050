@@ -29,6 +29,7 @@ public class ThuocController : ControllerBase
                 x.Ten,
                 x.HamLuong,
                 x.HoatChat,
+                x.HanSuDung,
                 LoaiThuoc = MedicineCategory.ForDisplay(x.LoaiThuoc, x.IdNhomNavigation != null ? x.IdNhomNavigation.Ten : null),
                 x.DonVi,
                 x.DonGia,

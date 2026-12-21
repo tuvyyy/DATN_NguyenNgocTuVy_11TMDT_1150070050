@@ -26,6 +26,20 @@ INSERT dbo.benh_nhan(ma_bn,ho_ten,ngay_sinh,gioi_tinh,created_at)
 SELECT code,N'Bệnh nhân trình diễn '+RIGHT(code,1),'19900101',N'Nam',@now FROM @cases
 WHERE NOT EXISTS(SELECT 1 FROM dbo.benh_nhan WHERE ma_bn=code);
 UPDATE s SET patient=b.id FROM @cases s JOIN dbo.benh_nhan b ON b.ma_bn=s.code;
+DECLARE @penicillin bigint=(SELECT id FROM dbo.thuoc WHERE ten=N'Penicillin' AND hoat_dong=1);
+IF @penicillin IS NULL THROW 51007,'Missing active Penicillin',1;
+DECLARE @allergy nvarchar(100)=N'Nổi mề đay khi dùng Penicillin';
+UPDATE d SET ghi_chu=@allergy
+FROM dbo.benh_nhan_di_ung_thuoc d JOIN @cases s ON s.patient=d.id_benh_nhan
+WHERE s.code IN ('DEMO-SHOW-A','DEMO-SHOW-B') AND d.id_thuoc=@penicillin
+AND ISNULL(d.ghi_chu,N'')<>@allergy;
+DECLARE @changedAllergies int=@@ROWCOUNT;
+INSERT dbo.benh_nhan_di_ung_thuoc(id_benh_nhan,id_thuoc,ghi_chu)
+SELECT patient,@penicillin,@allergy FROM @cases s
+WHERE code IN ('DEMO-SHOW-A','DEMO-SHOW-B') AND NOT EXISTS
+    (SELECT 1 FROM dbo.benh_nhan_di_ung_thuoc WHERE id_benh_nhan=s.patient AND id_thuoc=@penicillin);
+SELECT @changedAllergies AS allergies_updated,@@ROWCOUNT AS allergies_inserted;
+
 UPDATE b SET created_at=@now FROM dbo.benh_nhan b JOIN @cases s ON s.patient=b.id;
 
 INSERT dbo.ho_so_benh_an(ma_hs,id_benh_nhan,ngay_tao,trang_thai,id_nguoi_tao)
@@ -41,7 +55,7 @@ AND NOT EXISTS(SELECT 1 FROM dbo.lan_kham WHERE id_ho_so=record);
 UPDATE l SET id_phong=@room,id_bac_si=CASE WHEN state='DANG_KHAM' THEN 5 END,
     id_tiep_don=8,trang_thai=state,created_at=@now,updated_at=@now,ly_do=N'Khám hô hấp',
     thoi_gian_bat_dau=CASE WHEN state='DANG_KHAM' THEN @now END,thoi_gian_ket_thuc=NULL,
-    chan_doan_cuoi=NULL,ket_qua_kham=NULL,huong_xu_tri=NULL
+    id_benh=NULL,chan_doan_cuoi=NULL,ket_qua_kham=NULL,huong_xu_tri=NULL
 FROM dbo.lan_kham l JOIN @cases s ON s.record=l.id_ho_so AND s.patient=l.id_benh_nhan
 WHERE state<>'DA_TIEP_DON';
 IF @@ROWCOUNT<>2 THROW 51003,'Expected exactly two demo visits',1;

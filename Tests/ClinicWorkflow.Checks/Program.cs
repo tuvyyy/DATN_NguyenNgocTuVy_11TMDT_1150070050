@@ -26,6 +26,12 @@ using Clinic.Api.Dtos;
 using Clinic.Api.Models;
 using Clinic.Api.Services;
 
+if (args.SequenceEqual(["--dacn-prescriptions"]))
+{
+    await DacnPrescriptions.Run();
+    return;
+}
+
 var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../"));
 var browserCt=args.Contains("--browser") && args.Contains("--ct");
 var dbCase = args.Contains("--v74-clean") ? "clean" : args.Contains("--v74-duplicate") ? "duplicate" : null;
@@ -631,6 +637,76 @@ try
     Check(await db.LanKhams.CountAsync(x => x.IdHoSo == encounterId && x.IdPhong == room.Id && x.TrangThai == "DANG_KHAM") == 1,
         "Thanh toán phí khám không tạo thêm lượt hoặc đưa bệnh nhân trở lại hàng đợi");
     await Request(cashier, HttpMethod.Put, $"/api/HoaDon/xac-nhan-thanh-toan/{examInvoice.Id}", users["cashier_e2e"], "Chặn thanh toán hóa đơn hai lần", 400);
+    await CheckPrescriptionSafety();
+
+    async Task CheckPrescriptionSafety()
+    {
+        Thuoc Sample(string code, string ingredient, int days = 100) => new()
+        {
+            Ma = "RX_" + code, Ten = "Mẫu " + code, HoatChat = ingredient, DonVi = "Viên",
+            HanSuDung = DateOnly.FromDateTime(DateTime.Today.AddDays(days)),
+            SoLuongTon = 100, HoatDong = true, DonGia = 1000
+        };
+        var first = Sample("A", "A");
+        var second = Sample("B", "B");
+        var duplicate = Sample("B2", "B");
+        var severe = Sample("C", "C");
+        var caution = Sample("D", "D");
+        var limited = Sample("E", "E");
+        var allergen = Sample("F", "F");
+        var expired = Sample("G", "G", -1);
+        db.AddRange(first, second, duplicate, severe, caution, limited, allergen, expired);
+        await db.SaveChangesAsync();
+        db.AddRange(
+            new TuongTacThuoc { IdThuoc1 = first.Id, IdThuoc2 = severe.Id, MucDo = 3, CanhBao = "QT" },
+            new TuongTacThuoc { IdThuoc1 = first.Id, IdThuoc2 = caution.Id, MucDo = 2, CanhBao = "Giảm hấp thu" },
+            new ThuocLieuChuan { IdThuoc = limited.Id, LieuToiDaNgay = 3 },
+            new BenhNhanDiUngThuoc { IdBenhNhan = patientId, IdThuoc = allergen.Id },
+            new ChongChiDinhBenhThuoc { IdBenh = disease.Id, IdThuoc = limited.Id });
+        await db.SaveChangesAsync();
+
+        async Task Expect(string label, Thuoc[] items, string? error = null, string? warning = null,
+            int quantity = 1, long? diagnosis = null)
+        {
+            var response = await doctorClient.PostAsJsonAsync("/api/DonThuoc/check", new DonThuocCreateDto
+            {
+                IdLanKham = visit.Id, IdBenhNhan = patientId, IdBacSi = users["doctor_e2e"],
+                IdBenh = diagnosis, SoNgayUong = 1,
+                ChiTiet = items.Select(t => new DonThuocChiTietCreateDto
+                    { IdThuoc = t.Id, SoLuong = quantity, Sang = quantity }).ToList()
+            });
+            using (response)
+            {
+                response.EnsureSuccessStatusCode();
+                var result = await response.Content.ReadFromJsonAsync<JsonObject>();
+                static bool Matches(JsonNode? node, string? expected) => node is JsonArray messages &&
+                    (expected == null ? messages.Count == 0 :
+                        messages.Count == 1 && messages[0]!.ToString().Contains(expected));
+                Check(result!["isSafe"]!.GetValue<bool>() == (error == null)
+                    && Matches(result["errors"], error) && Matches(result["warnings"], warning), "Đơn thuốc · " + label);
+            }
+        }
+        await Expect("hợp lệ", [first, second]);
+        await Expect("trùng hoạt chất", [second, duplicate], error: "Trùng hoạt chất");
+        await Expect("tương tác mức 3", [first, severe], error: "QT");
+        await Expect("tương tác mức 2", [first, caution], warning: "Giảm hấp thu");
+        await Expect("vượt liều", [limited], warning: "Quá liều", quantity: 4);
+        await Expect("dị ứng", [allergen], error: "Dị ứng");
+        await Expect("chống chỉ định trên màn hình", [limited], error: "Chống chỉ định", diagnosis: disease.Id);
+        await Expect("hết hạn", [expired], error: "hết hạn");
+        await Expect("bỏ qua bệnh không tồn tại", [limited], diagnosis: -1);
+        var current = db.LanKhams.Where(x => x.Id == visit.Id);
+        await current.ExecuteUpdateAsync(u => u.SetProperty(x => x.IdBenh, disease.Id));
+        try
+        {
+            await Expect("vẫn kiểm tra bệnh đã lưu", [limited], error: "Chống chỉ định", diagnosis: -1);
+        }
+        finally { await current.ExecuteUpdateAsync(u => u.SetProperty(x => x.IdBenh, visit.IdBenh)); }
+        var catalog = await doctorClient.GetFromJsonAsync<JsonArray>("/api/thuoc");
+        Check(catalog!.Any(t => t!["id"]!.GetValue<long>() == expired.Id &&
+            t["hanSuDung"]!.GetValue<string>() == expired.HanSuDung!.Value.ToString("yyyy-MM-dd")), "Danh mục giữ thuốc hoạt động đã hết hạn");
+    }
+
     var visitDetail = await Request(doctorClient, HttpMethod.Get, $"/api/LanKham/lan-kham/{visit.Id}/detail", null, "Bác sĩ mở lại chi tiết lượt khám đã đặt lịch", 200);
     Check(visitDetail["appointment"]!["maDatLich"]!.GetValue<string>() == appointmentCode, "Chi tiết khám trả đúng mã lịch hẹn");
     await Request(doctor2, HttpMethod.Patch, $"/api/LanKham/{visit.Id}/start", null, "Bác sĩ khác không chiếm lượt đã nhận", 400, 403);

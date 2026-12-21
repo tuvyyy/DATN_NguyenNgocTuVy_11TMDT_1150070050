@@ -9,6 +9,7 @@ namespace Clinic.Api.Dtos
     public class DonThuocCreateDto
     {
         public long IdLanKham { get; set; }
+        public long? IdBenh { get; set; }
         public long IdBenhNhan { get; set; }
         public long IdBacSi { get; set; }
         public int SoNgayUong { get; set; }
