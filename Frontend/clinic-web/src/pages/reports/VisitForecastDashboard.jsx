@@ -117,7 +117,7 @@ function EvaluationView({ report, usedFilters, loadExample }) {
     <div className="vr-error-metrics">
       <Stat label="MAE · Sai lệch trung bình" value={count(metrics.mae, 1)}>mỗi tháng</Stat>
       <Stat label="RMSE · Sai số tổng hợp" value={count(metrics.rmse, 1)}></Stat>
-      <Stat label="MAPE · Sai lệch theo tỷ lệ" value={count(metrics.mape, 1)} unit={metrics.mape == null ? "" : "%"}><span>{metrics.mape == null ? "Không tính được khi các tháng kiểm tra đều bằng 0." : `Tính trên ${metrics.mapeCount}/${forecast.testCount} tháng có lượt khám khác 0.`}</span></Stat>
+      <Stat label="MAPE · Sai lệch theo tỷ lệ" value={count(metrics.mape, 2)} unit={metrics.mape == null ? "" : "%"}><span>{metrics.mape == null ? "Không tính được khi các tháng kiểm tra đều bằng 0." : `Tính trên ${metrics.mapeCount}/${forecast.testCount} tháng có lượt khám khác 0.`}</span></Stat>
     </div>
     <section className="vr-panel">
       <div className="vr-panel-head"><div><h2>Đối chiếu dự báo và số đã ghi nhận</h2><p className="vr-muted">{rangeText(forecast.testFrom, forecast.testTo)}</p></div></div>

@@ -36,6 +36,7 @@ test.each([
   ["Bác sĩ", "doctor1", "/bac-si"],
   ["Lễ tân", "recep1", "/tiep-don/nhap"],
   ["Thu ngân", "cashier1", "/thu-ngan"],
+  ["Đọc CT", "doctor2", "/bac-si"],
   ["Kỹ thuật viên", "doctor1", "/can-lam-sang"],
 ])("Chọn %s chỉ điền thông tin, chờ bấm Đăng nhập", async (role, username, path) => {
   const login = selectRole(role);

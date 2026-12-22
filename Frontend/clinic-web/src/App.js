@@ -112,6 +112,14 @@ export default function App() {
         closeOnClick
         pauseOnHover
       />
+      {/* Khung mặc định: thông báo không ghi containerId chỉ hiện ở đây. */}
+      <ToastContainer
+        position="top-right"
+        autoClose={2600}
+        newestOnTop
+        closeOnClick
+        pauseOnHover
+      />
       <Routes>
         {/* ===================== ĐĂNG NHẬP + ĐĂNG KÝ ===================== */}
         <Route path="/login" element={<AuthPage onLoginSuccess={setCurrentUser} />} />

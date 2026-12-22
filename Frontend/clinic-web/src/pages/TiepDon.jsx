@@ -2596,7 +2596,7 @@ function ConfirmModal({ title, content, onCancel, onConfirm, confirmText = "Xác
         </div>
         <div className="mt-5 flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
           <button type="button" onClick={onCancel} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-            K? sau
+            Để sau
           </button>
           <button
             type="button"

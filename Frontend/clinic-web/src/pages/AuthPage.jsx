@@ -91,6 +91,16 @@ const QUICK_LOGIN_ACCOUNTS = [
     badgeClass: "bg-[#e7f7f9] text-[#0e889c]",
   },
   {
+    id: "ct-reviewer",
+    label: "Đọc CT",
+    subtitle: "Xác nhận kết quả CT (doctor2)",
+    username: "doctor2",
+    password: DEMO_PASS,
+    redirectTo: "/bac-si",
+    icon: Stethoscope,
+    badgeClass: "bg-[#e7f7f9] text-[#0e889c]",
+  },
+  {
     id: "reception",
     label: "Lễ tân",
     subtitle: "Tiếp đón bệnh nhân",

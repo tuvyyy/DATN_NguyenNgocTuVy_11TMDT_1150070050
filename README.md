@@ -45,7 +45,7 @@ Chỉ dùng **DACN** trên `lpc:.\SQLEXPRESS`. Chạy các lệnh PowerShell t�
 | Tiếp đón | `recep1` | Tiếp đón lại DEMO-SHOW-C trong ngày để kiểm tra BR01 (HTTP 409). |
 | Bác sĩ | `doctor1`, `doctor2` | doctor1 mở hàng chờ PK02 để nhận DEMO-SHOW-A. doctor2 mở danh sách đọc CT để xác nhận DEMO-SHOW-B. |
 | Thu ngân | `cashier1` | Thu phí khám và DVKT cho A. |
-| KTV | `shot_ktv` | Nhận DVKT đã thu của A và gửi kết quả CT của B sau xác nhận. |
+| KTV | `doctor1` | Nhận DVKT đã thu của A và gửi kết quả CT của B sau xác nhận. |
 | Quản trị | `admin@example.com` | Kiểm tra chính sách. |
 
 Đổi phạm vi phòng xong, bác sĩ bấm Làm mới để cập nhật.

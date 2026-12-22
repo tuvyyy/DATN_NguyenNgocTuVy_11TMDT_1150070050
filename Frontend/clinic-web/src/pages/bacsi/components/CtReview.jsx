@@ -1,4 +1,5 @@
 import React,{useState,useEffect} from "react";
+import {createPortal} from "react-dom";
 import {http} from "../../../api/BacSiApi";
 import {toast} from "react-toastify";
 
@@ -29,8 +30,8 @@ export default function CtReview(){
   return <>
     {queue.map(x=><button type="button" className="rounded-lg bg-sky-100 text-sky-800 px-3 py-2 text-xs font-bold" key={x.id}
       onClick={()=>setActive(x)}>Đọc CT · {x.maBn} · #{x.id}</button>)}
-    {active && <div className="fixed inset-0 z-[1300] bg-slate-900/40 flex items-center justify-center">
-      <section role="dialog" aria-label="Xác nhận kết quả CT" className="bg-white rounded-2xl shadow-xl max-w-2xl w-full max-h-[85vh] overflow-auto p-6 space-y-3 text-sm">
+    {active && createPortal(<div className="fixed inset-0 z-[1300] bg-slate-900/40 flex items-center justify-center">
+      <section role="dialog" aria-label="Xác nhận kết quả CT" className="bg-white text-slate-800 rounded-2xl shadow-xl max-w-2xl w-full max-h-[85vh] overflow-auto p-6 space-y-3 text-sm">
         <h2 className="text-lg font-bold text-sky-800">{active.tenDvkt} · Lần {active.lanChup}</h2>
         <strong>{active.hoTen} · {active.maBn}</strong>
         {[["chanDoanChiDinh","Chẩn đoán"],["ghiChu","Yêu cầu"],["diUngCt","Dị ứng"],["ketQuaText","Mô tả"],["ketLuanCt","Kết luận"],["danDoCt","Lời dặn"]].map(([k,label])=>
@@ -40,6 +41,6 @@ export default function CtReview(){
           <button type="button" disabled={busy} onClick={confirm} className="rounded-lg bg-[#0077B6] text-white px-4 py-2 font-bold">Xác nhận kết quả</button>
         </div>
       </section>
-    </div>}
+    </div>,document.body)}
   </>;
 }

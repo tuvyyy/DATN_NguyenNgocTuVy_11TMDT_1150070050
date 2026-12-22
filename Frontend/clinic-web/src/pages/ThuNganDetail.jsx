@@ -336,14 +336,14 @@ export default function ThuNganDetail() {
           </section>
 
           <aside className="col-span-12 flex min-h-0 flex-col overflow-auto rounded-xl border border-slate-200 bg-white xl:col-span-4 shadow-sm">
-            <div className="relative overflow-hidden bg-gradient-to-br from-[#0077B6] to-[#005F9E] p-6 text-white border-b border-slate-200 shadow-inner">
+            <div className="relative shrink-0 overflow-hidden bg-gradient-to-br from-[#0077B6] to-[#005F9E] px-6 py-4 text-white border-b border-slate-200 shadow-inner">
               <div className="absolute -right-10 -bottom-10 h-32 w-32 rounded-full bg-white/5 pointer-events-none" />
               <div className="absolute right-10 -top-10 h-24 w-24 rounded-full bg-white/5 pointer-events-none" />
               
               <p className="text-[11px] font-extrabold uppercase tracking-wider text-white/70">{isCancelled ? "Giá trị hóa đơn đã hủy" : isPaid ? "Tổng tiền đã thu" : "Tổng tiền cần thu"}</p>
               <p className="mt-2 text-5xl font-black text-yellow-300 tracking-tight drop-shadow-md font-mono leading-none">{formatMoney(bill.tongTien)}</p>
               
-              <div className="mt-5 grid grid-cols-2 gap-4 border-t border-white/10 pt-4 text-xs font-semibold">
+              <div className="mt-3 grid grid-cols-2 gap-4 border-t border-white/10 pt-3 text-xs font-semibold">
                 <div>
                   <p className="text-white/60 text-[10px] uppercase font-bold tracking-wider">Hàng đợi khám</p>
                   <span className={`mt-1.5 inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold ${
@@ -463,7 +463,7 @@ export default function ThuNganDetail() {
               )}
             </div>
 
-            <div className="shrink-0 border-t border-slate-200 p-5 bg-slate-50/50">
+            <div className="sticky bottom-0 shrink-0 border-t border-slate-200 bg-slate-50 p-3">
               <button 
                 type="button" 
                 disabled={!canPay || paying || !idThuNgan} 

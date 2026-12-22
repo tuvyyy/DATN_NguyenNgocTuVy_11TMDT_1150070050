@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, Pill, Settings2 } from "lucide-react";
-import { toast, ToastContainer } from "react-toastify";
+import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import {
   loadFilters, loadThuoc, createThuoc, updateThuoc, toggleThuoc,
@@ -98,7 +98,6 @@ export default function ThuocPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-slate-50 text-slate-800">
-      <ToastContainer position="top-right" autoClose={1800} />
       <header className="shrink-0 border-b border-slate-200 bg-white px-4 py-3">
         <div className="mb-3 flex items-center justify-between gap-4">
           <div>

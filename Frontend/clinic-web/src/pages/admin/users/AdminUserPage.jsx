@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ShieldCheck, UserCheck, Users, UserX } from "lucide-react";
-import { ToastContainer } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import AdminAuthApi from "../../../api/AdminAuthApi";
 import AdminAuthController from "../../../controllers/AdminAuthController";
@@ -139,7 +138,6 @@ export default function AdminUserPage() {
           loadData={loadData}
         />
       )}
-      <ToastContainer position="bottom-right" autoClose={2500} newestOnTop />
     </div>
   );
 }

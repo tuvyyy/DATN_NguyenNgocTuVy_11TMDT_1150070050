@@ -14,9 +14,10 @@ SELECT TOP (1) @ct=d.id,@price=g.don_gia FROM dbo.dvkt d
 JOIN dbo.dvkt_gia g ON g.id_dvkt=d.id
 WHERE d.ma_dvkt='CDHA-CT-NGUC' AND d.hoat_dong=1 AND g.tu_ngay<=@now
 AND (g.den_ngay IS NULL OR g.den_ngay>=CAST(@now AS date)) ORDER BY g.tu_ngay DESC,g.id DESC;
+-- Kỹ thuật viên của ca B là doctor1, đúng tài khoản của nút đăng nhập nhanh "Kỹ thuật viên".
 SELECT TOP (1) @tech=n.id,@techName=n.ho_ten FROM dbo.nguoi_dung n
 JOIN dbo.nguoi_dung_vai_tro r ON r.id_nguoi_dung=n.id JOIN dbo.vai_tro v ON v.id=r.id_vai_tro
-WHERE n.hoat_dong=1 AND v.ten='KY_THUAT_VIEN' AND n.id NOT IN (5,6) ORDER BY n.id;
+WHERE n.hoat_dong=1 AND v.ten='KY_THUAT_VIEN' AND n.id=5;
 IF @room IS NULL OR @price IS NULL OR @tech IS NULL
     THROW 51001,'Missing room, CT price or technician',1;
 
@@ -90,6 +91,28 @@ FROM dbo.lan_kham l JOIN @cases s ON s.record=l.id_ho_so AND s.patient=l.id_benh
 WHERE state<>'DA_TIEP_DON';
 IF @@ROWCOUNT<>2 THROW 51003,'Expected exactly two demo visits',1;
 
+-- Dọn dữ liệu phát sinh từ lần tập trước để A và B trở về đúng điểm bắt đầu. Chỉ đụng hai lượt khám mẫu.
+DECLARE @old TABLE(visit bigint PRIMARY KEY);
+INSERT @old SELECT l.id FROM dbo.lan_kham l JOIN @cases s ON s.record=l.id_ho_so AND s.patient=l.id_benh_nhan
+WHERE s.code IN ('DEMO-SHOW-A','DEMO-SHOW-B');
+IF EXISTS(SELECT 1 FROM dbo.hoa_don h JOIN @old o ON o.visit=h.id_lan_kham
+    JOIN dbo.doan_kham d ON d.id_hoa_don_tong=h.id) THROW 51011,'Demo invoice belongs to a corporate booking',1;
+DELETE t FROM dbo.dvkt_ket_qua_chi_tiet t JOIN dbo.dvkt_ket_qua q ON q.id=t.id_ket_qua
+    JOIN dbo.chi_dinh_dvkt c ON c.id=q.id_chi_dinh_dvkt JOIN @old o ON o.visit=c.id_lan_kham;
+DELETE q FROM dbo.dvkt_ket_qua q JOIN dbo.chi_dinh_dvkt c ON c.id=q.id_chi_dinh_dvkt JOIN @old o ON o.visit=c.id_lan_kham;
+DELETE g FROM dbo.dvkt_thuc_hien_log g JOIN dbo.chi_dinh_dvkt c ON c.id=g.id_chi_dinh_dvkt JOIN @old o ON o.visit=c.id_lan_kham;
+DELETE c FROM dbo.chi_dinh_dvkt c JOIN @old o ON o.visit=c.id_lan_kham;
+DELETE t FROM dbo.chi_tiet_don_thuoc t JOIN dbo.don_thuoc d ON d.id=t.id_don_thuoc JOIN @old o ON o.visit=d.id_lan_kham;
+DELETE d FROM dbo.don_thuoc d JOIN @old o ON o.visit=d.id_lan_kham;
+DELETE t FROM dbo.chi_tiet_hoa_don t JOIN dbo.hoa_don h ON h.id=t.id_hoa_don JOIN @old o ON o.visit=h.id_lan_kham;
+DELETE h FROM dbo.hoa_don h JOIN @old o ON o.visit=h.id_lan_kham;
+DELETE d FROM dbo.lan_kham_dich_vu d JOIN @old o ON o.visit=d.id_lan_kham;
+DELETE d FROM dbo.lan_kham_benh_kem_theo d JOIN @old o ON o.visit=d.id_lan_kham;
+DELETE g FROM dbo.giay_ket_luan_kham g JOIN @old o ON o.visit=g.id_lan_kham;
+DELETE g FROM dbo.giay_hen_kham_lai g JOIN @old o ON o.visit=g.id_lan_kham;
+UPDATE l SET chan_doan_so_bo=NULL FROM dbo.lan_kham l JOIN @old o ON o.visit=l.id;
+UPDATE h SET chan_doan=NULL FROM dbo.ho_so_benh_an h JOIN @cases s ON s.record=h.id;
+
 DECLARE @demoVisits TABLE(record bigint PRIMARY KEY, visit bigint UNIQUE, vital bigint);
 INSERT @demoVisits(record,visit,vital)
 SELECT s.record,l.id,sh.Id
@@ -162,7 +185,7 @@ IF NOT EXISTS(SELECT 1 FROM dbo.dvkt_ket_qua WHERE id_chi_dinh_dvkt=@orderId)
 UPDATE dbo.dvkt_ket_qua SET mau_ket_qua='CT',trang_thai='approved',bac_si_doc_id=6,xac_nhan_luc=NULL,
     nguoi_thuc_hien=@techName,nguoi_nhap_id=@tech,nhap_luc=@now,thoi_gian_thuc_hien=@now,lan_chup=1,
     ket_qua_text=N'Mẫu trình diễn: hai phổi thông khí đều.',ket_luan_ct=N'Chưa thấy tổn thương khu trú.',
-    di_ung_ct=N'Chưa ghi nhận',dan_do_ct=N'Mang kết quả về phòng khám.'
+    di_ung_ct=N'Penicillin (nổi mề đay)',dan_do_ct=N'Mang kết quả về phòng khám.'
 WHERE id_chi_dinh_dvkt=@orderId;
 IF @@ROWCOUNT<>1 THROW 51006,'Ambiguous CT result',1;
 COMMIT;

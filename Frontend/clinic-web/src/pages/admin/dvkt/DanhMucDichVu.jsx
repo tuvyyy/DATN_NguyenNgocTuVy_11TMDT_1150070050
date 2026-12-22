@@ -11,7 +11,7 @@ import {
   updateDichVuGia,
   softDeleteDichVuGia,
 } from "../../../controllers/DanhMucDichVuController";
-import { ToastContainer, toast } from "react-toastify";
+import { toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 
 // ========== Helpers ==========
@@ -816,7 +816,6 @@ export default function DanhMucDichVu() {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-slate-50">
-      <ToastContainer position="top-right" autoClose={2000} />
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Danh mục dịch vụ</h1>

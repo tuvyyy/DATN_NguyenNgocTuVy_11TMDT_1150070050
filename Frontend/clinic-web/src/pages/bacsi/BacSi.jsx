@@ -127,10 +127,13 @@ export default function BacSi() {
   const currentRoom = useRef(null);
   const request = useRef(null);
 
+  // Nhớ phòng làm việc gần nhất của từng bác sĩ trên trình duyệt này.
+  const roomKey = `bacsi_phong_${idBacSi}`;
   const chooseRoom = useCallback((room) => {
     currentRoom.current = room;
     setIdPhong(room?.idPhong ?? null);
-  }, []);
+    if (room?.idPhong) localStorage.setItem(roomKey, String(room.idPhong));
+  }, [roomKey]);
 
   const refreshRooms = useCallback(async () => {
     if (!idBacSi) return;
@@ -143,7 +146,7 @@ export default function BacSi() {
       if (!Array.isArray(rooms)) throw new Error("Invalid room list");
       const list = rooms.map(normalizeRoom).filter(Boolean);
       const previous = currentRoom.current;
-      const preferred = previous?.idPhong ?? Number(user.idPhong);
+      const preferred = previous?.idPhong ?? (Number(localStorage.getItem(roomKey)) || Number(user.idPhong));
       const match = list.find((room) => room.idPhong === preferred);
       const next = match ?? list[0] ?? null;
       if (preferred && !match && next) {
@@ -163,7 +166,7 @@ export default function BacSi() {
         setCheckingRooms(false);
       }
     }
-  }, [chooseRoom, idBacSi, user.idPhong]);
+  }, [chooseRoom, idBacSi, roomKey, user.idPhong]);
 
   useEffect(() => {
     refreshRooms();
@@ -228,6 +231,8 @@ export default function BacSi() {
       >
         <div className="flex h-full min-h-[60vh] items-center justify-center bg-slate-100 p-6">
           <div className="max-w-xl rounded-lg border border-amber-200 bg-white p-6 text-center shadow-sm">
+            {/* Bác sĩ đọc CT không cần phòng khám: vẫn xác nhận được các kết quả được phân công. */}
+            <div className="mb-4 flex flex-wrap justify-center gap-2 empty:hidden"><CtReview /></div>
             <div className="text-lg font-bold text-slate-800">{roomError ? "Không tải được danh sách phòng" : "Tài khoản chưa được phân khoa/phòng"}</div>
             <p className="mt-2 text-sm text-slate-600">
               {roomError ? "Kiểm tra kết nối rồi thử lại." : "Vui lòng liên hệ quản trị để được phân phòng khám."}
@@ -408,9 +413,14 @@ function RoomWorkspace({ user, idBacSi, idPhong, permission, phongList, chooseRo
       return uniqueRows(listHomNay);
     }
 
+    // Ca đang khám của hôm nay lên trước, các lượt cũ còn dở xếp sau.
+    const today = new Date().toDateString();
+    const startedToday = (row) => new Date(row.thoiGianBatDau || row.createdAt || 0).toDateString() === today;
+    const inProgress = uniqueRows(listHomNay).filter((x) => x.trangThai === "DANG_KHAM");
     return uniqueRows([
       ...listChoKham,
-      ...listHomNay.filter((x) => normalizeRow(x)?.trangThai === "DANG_KHAM"),
+      ...inProgress.filter(startedToday),
+      ...inProgress.filter((x) => !startedToday(x)),
     ]);
   }, [filter, listChoKham, listHomNay, listDaKham]);
 
@@ -506,12 +516,8 @@ function RoomWorkspace({ user, idBacSi, idPhong, permission, phongList, chooseRo
             setOpenChiDinh(false);
             if (needRefresh) {
               window.dispatchEvent(new Event("dvkt-updated"));
-              if (currentId) {
-                const detail = await fetchLanKhamDetail(currentId, setSelected);
-                if (detail?.id) {
-                  await fetchDonTheoLanKham(detail.id, setDonThuoc);
-                }
-              }
+              // Không tải lại lượt khám: form khám sẽ bị nạp lại và mất nội dung bác sĩ chưa lưu.
+              if (currentId) await fetchDonTheoLanKham(currentId, setDonThuoc);
               await refreshLists();
             }
           }}
