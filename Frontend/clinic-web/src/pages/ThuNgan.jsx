@@ -160,6 +160,7 @@ export default function ThuNgan() {
                     : filtered.length ? filtered.map((item) => (
                       <tr 
                         key={getBillCode(item)} 
+                        data-demo={`bill-${getBillCode(item)}`}
                         tabIndex={0} 
                         role="link" 
                         onClick={() => openInvoice(item)} 

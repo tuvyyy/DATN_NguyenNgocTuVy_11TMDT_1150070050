@@ -469,6 +469,7 @@ export default function ThuNganDetail() {
             <div className="sticky bottom-0 shrink-0 border-t border-slate-200 bg-slate-50 p-3">
               <button 
                 type="button" 
+                data-demo="bill-pay"
                 disabled={!canPay || paying || !idThuNgan} 
                 onClick={paymentMethod === "VNPAY" ? handleVnPay : processPayment} 
                 className={`inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl font-bold text-white transition-all duration-200 shadow-md ${

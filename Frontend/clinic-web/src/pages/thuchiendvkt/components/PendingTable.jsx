@@ -102,6 +102,7 @@ export default function PendingTable({ data = [], loading = false, onReceive }) 
                     <td className="sticky right-0 border-l border-slate-100 bg-white px-4 py-3 text-center group-hover:bg-slate-50/50">
                       <button
                         type="button"
+                        data-demo={`ct-receive-${item.id}`}
                         onClick={() => onReceive(item.id)}
                         className="h-8 rounded-lg bg-[#0077B6] hover:bg-[#006093] hover:shadow-md hover:shadow-[#0077B6]/15 px-3.5 text-xs font-bold text-white shadow-sm transition-all duration-150 hover:-translate-y-[0.5px] active:translate-y-0"
                       >

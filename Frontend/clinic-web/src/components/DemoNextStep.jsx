@@ -33,7 +33,7 @@ export default function DemoNextStep() {
   const showResults = () => {
     clearDemoStep();
     window.dispatchEvent(new CustomEvent("dvkt-updated", { detail: { showResults: true } }));
-    toast.success("Đã có kết quả CT. Bác sĩ đọc kết quả rồi kết luận.");
+    toast.success("Đã có kết quả. Bác sĩ đọc kết quả rồi kết luận.");
   };
 
   if (collapsed) {
@@ -46,7 +46,7 @@ export default function DemoNextStep() {
   }
 
   return (
-    <div className="fixed bottom-5 right-5 z-[1040] overflow-hidden rounded-xl bg-emerald-600 text-white shadow-2xl ring-4 ring-emerald-200">
+    <div data-demo-helper className="fixed bottom-5 right-5 z-[1040] overflow-hidden rounded-xl bg-emerald-600 text-white shadow-2xl ring-4 ring-emerald-200">
       {order && <DemoAutoRun key={order.orders.map((item) => item.id).join("-")} order={order} onRunning={setRunning} onDone={showResults} />}
       {!running && (
         <div className="flex items-stretch">

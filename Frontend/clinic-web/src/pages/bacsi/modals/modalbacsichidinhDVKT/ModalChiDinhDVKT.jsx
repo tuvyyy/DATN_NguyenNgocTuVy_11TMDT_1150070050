@@ -165,9 +165,8 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
 
       onClose(true, { chiDinhIds: createdIds });
       if (createdIds.length) {
-        const orders = selected.map((dv, index) => ({ id: createdIds[index], name: dv.tenDvkt }));
-        // Only CT can run through the middle roles automatically.
-        finishDemoStep("order", selected.every(isCt) && orders.every((order) => order.id) ? { idLanKham, orders } : null);
+        const orders = selected.map((dv, index) => ({ id: createdIds[index], name: dv.tenDvkt, ct: isCt(dv) }));
+        finishDemoStep("order", orders.every((order) => order.id) ? { idLanKham, orders } : null);
       }
     } catch (err) {
       console.error("[ModalChiDinhDVKT] Lỗi handleSubmit()", err);

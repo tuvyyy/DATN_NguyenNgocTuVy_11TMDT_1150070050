@@ -1,4 +1,4 @@
-import CtReview from "./components/CtReview";
+import CtReview, { CtReviewBoard } from "./components/CtReview";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 
@@ -235,10 +235,10 @@ export default function BacSi() {
           subtitle: "Có quyền xem màn khám, nhưng chưa có phạm vi dữ liệu.",
         }}
       >
+        {/* Bác sĩ đọc CT không cần phòng khám: vẫn đọc và xác nhận được các kết quả được phân công. */}
+        <CtReviewBoard>
         <div className="flex h-full min-h-[60vh] items-center justify-center bg-slate-100 p-6">
           <div className="max-w-xl rounded-lg border border-amber-200 bg-white p-6 text-center shadow-sm">
-            {/* Bác sĩ đọc CT không cần phòng khám: vẫn xác nhận được các kết quả được phân công. */}
-            <div className="mb-4 flex flex-wrap justify-center gap-2 empty:hidden"><CtReview /></div>
             <div className="text-lg font-bold text-slate-800">{roomError ? "Không tải được danh sách phòng" : "Tài khoản chưa được phân khoa/phòng"}</div>
             <p className="mt-2 text-sm text-slate-600">
               {roomError ? "Kiểm tra kết nối rồi thử lại." : "Vui lòng liên hệ quản trị để được phân phòng khám."}
@@ -249,6 +249,7 @@ export default function BacSi() {
             </button>
           </div>
         </div>
+        </CtReviewBoard>
       </MainLayout>
     );
   }

@@ -88,6 +88,7 @@ export default function ProcessingTable({ data = [], loading = false, onComplete
                     <div className="flex justify-center gap-1.5">
                       <button
                         type="button"
+                        data-demo={`ct-result-${item.id}`}
                         onClick={() => window.dispatchEvent(new CustomEvent("openTraKetQua", { detail: item }))}
                         className="h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 hover:shadow-md hover:shadow-emerald-600/15 px-3 text-xs font-bold text-white shadow-sm transition-all duration-150 hover:-translate-y-[0.5px] active:translate-y-0"
                       >
@@ -95,6 +96,7 @@ export default function ProcessingTable({ data = [], loading = false, onComplete
                       </button>
                       <button
                         type="button"
+                        data-demo={`ct-complete-${item.id}`}
                         onClick={() => ThucHienDVKTController.handleHoanThanh(item.id, onComplete)}
                         className="h-8 rounded-lg bg-[#0077B6] hover:bg-[#006093] hover:shadow-md hover:shadow-[#0077B6]/15 px-3 text-xs font-bold text-white shadow-sm transition-all duration-150 hover:-translate-y-[0.5px] active:translate-y-0"
                       >

@@ -154,6 +154,9 @@ describe("demoFill", () => {
       expect(value).toBeLessThanOrEqual(5.5);
     }
     expect(createDemoIndicatorValue(null, null)).toBe("Âm tính");
+    const gravity = Number(createDemoIndicatorValue(1.003, 1.03));
+    expect(gravity).toBeGreaterThanOrEqual(1.003);
+    expect(gravity).toBeLessThanOrEqual(1.03);
   });
 });
 

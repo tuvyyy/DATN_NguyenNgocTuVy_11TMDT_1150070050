@@ -97,6 +97,11 @@ function Reset-Web {
         [void]$command.ExecuteNonQuery()
         $command.CommandText = Get-CaMau "IF DB_NAME()=N'DACN' THROW 52001,'This script only runs on the guest copy',1;"
         [void]$command.ExecuteNonQuery()
+        # Thiếu khoảng tham chiếu thì kết quả xét nghiệm mẫu hiện chữ "Âm tính" kèm đơn vị.
+        $command.CommandText = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'SqlScripts\2026-12-22_khoang_tham_chieu_chi_tieu.sql'))
+        [void]$command.ExecuteNonQuery()
+        $command.CommandText = 'SELECT COUNT(*) FROM dbo.dvkt_chi_tieu WHERE gioi_han_thap IS NOT NULL AND gioi_han_cao IS NOT NULL'
+        Write-Host "Chỉ tiêu xét nghiệm có khoảng tham chiếu: $($command.ExecuteScalar())"
         $command.CommandText = "SELECT STRING_AGG(CONCAT(RIGHT(h.ma_hs,1),': ',h.trang_thai,' ',CONVERT(varchar(16),h.ngay_tao,120)),'; ') FROM dbo.ho_so_benh_an h WHERE h.ma_hs LIKE 'DEMO-SHOW-_'"
         Write-Host "Đã nạp lại ca mẫu trên web. $($command.ExecuteScalar())" -ForegroundColor Green
     } finally { $sql.Dispose() }

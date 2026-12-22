@@ -142,6 +142,7 @@ export default function DoneTable({ data = [], loading = false, refresh = () => 
                           !sent && (
                             <button
                               type="button"
+                              data-demo={`ct-approve-${item.id}`}
                               onClick={() => approve(item.id, item.maDvkt)}
                               disabled={!hasResult}
                               title={hasResult ? "Duyệt kết quả" : "Chưa có kết quả để duyệt"}
@@ -161,6 +162,7 @@ export default function DoneTable({ data = [], loading = false, refresh = () => 
                         </button>
                         <button
                           type="button"
+                          data-demo={`ct-send-${item.id}`}
                           onClick={() => send(item.id)}
                           disabled={!approved || waiting}
                           className={`h-8 rounded-lg px-3 text-xs font-bold shadow-sm transition-all duration-150 hover:-translate-y-[0.5px] active:translate-y-0 ${

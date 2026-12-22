@@ -14,6 +14,7 @@ import {
 // ===== Pages =====
 import AuthPage from "./pages/AuthPage.jsx";
 import DemoNextStep from "./components/DemoNextStep";
+import DemoAutoPilot from "./components/DemoAutoPilot";
 import PoliciesPage from "./pages/PoliciesPage";
 import StaffDashboard from "./pages/StaffDashboard.jsx";
 import TaiKhoanCaNhan from "./pages/TaiKhoanCaNhan.jsx";
@@ -150,7 +151,7 @@ export default function App() {
           path="/bac-si"
           element={<RequireFeatureView user={currentUser} feature="KHAM_BENH" />}
         >
-        <Route index element={<BacSi />} />
+        <Route index element={<BacSi key={currentUser?.userId} />} />
         </Route>
 
         <Route
@@ -221,6 +222,7 @@ export default function App() {
         />
       </Routes>
       <DemoNextStep />
+      <DemoAutoPilot onUserChange={setCurrentUser} />
       {sessionExpired.open && (
         <SessionExpiredModal message={sessionExpired.message} onConfirm={returnToLogin} />
       )}

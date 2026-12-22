@@ -1,0 +1,78 @@
+.demo-pilot-running .Toastify,
+.demo-pilot-running [data-demo-helper] { visibility: hidden; }
+
+/* Swallows real mouse clicks while the script is playing. */
+.demo-pilot { position: fixed; inset: 0; z-index: 2147483000; overflow: hidden; color: #fff; }
+
+.demo-pilot-ring {
+  position: absolute;
+  border: 4px solid #f97316;
+  border-radius: 12px;
+  box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.28), 0 0 26px 4px rgba(249, 115, 22, 0.65);
+  animation: demo-pilot-ring 110ms ease-out both;
+}
+
+/* Appears just before the cursor arrives. */
+@keyframes demo-pilot-ring { from { opacity: 0; } }
+
+.demo-pilot-cursor {
+  position: absolute;
+  left: -8px;
+  top: -8px;
+  transition: transform 0s cubic-bezier(0.4, 0, 0.2, 1);
+  filter: drop-shadow(0 4px 6px rgba(15, 23, 42, 0.45));
+}
+.demo-pilot-cursor svg { transform-origin: 8px 8px; transition: transform 90ms; }
+.demo-pilot-cursor svg.is-pressed { transform: scale(0.78); }
+.demo-pilot-click {
+  position: absolute;
+  left: -22px;
+  top: -22px;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: rgba(249, 115, 22, 0.45);
+  animation: demo-pilot-click 260ms ease-out both;
+}
+@keyframes demo-pilot-click { from { transform: scale(0.2); } to { transform: scale(1); opacity: 0.35; } }
+
+.demo-pilot-cover {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 47, 73, 0.9);
+}
+.demo-pilot-role { text-align: center; animation: demo-pilot-role 240ms ease-out both; }
+.demo-pilot-role span { display: block; font-size: 20px; font-weight: 600; color: #bae6fd; }
+.demo-pilot-role strong { display: block; font-size: 52px; line-height: 1.2; font-weight: 800; }
+@keyframes demo-pilot-role { from { opacity: 0; transform: translateY(14px) scale(0.94); } }
+
+.demo-pilot-caption {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px));
+  padding: 10px 116px 12px 20px;
+  border-radius: 14px;
+  background: #0f172a;
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.4);
+}
+.demo-pilot-caption.is-below { top: auto; bottom: 18px; }
+.demo-pilot-title { margin: 6px 0 0; font-size: 14px; font-weight: 600; color: #fdba74; }
+.demo-pilot-text { margin: 0; font-size: 21px; line-height: 1.3; font-weight: 700; }
+.demo-pilot-steps { display: flex; gap: 5px; }
+.demo-pilot-steps i { flex: 1; height: 4px; border-radius: 4px; background: #334155; }
+.demo-pilot-steps i.is-on { background: #f97316; }
+.demo-pilot-caption button {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #334155;
+  font-size: 13px;
+  font-weight: 600;
+}

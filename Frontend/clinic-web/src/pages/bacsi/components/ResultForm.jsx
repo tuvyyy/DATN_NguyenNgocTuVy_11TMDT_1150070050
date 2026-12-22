@@ -24,7 +24,6 @@ import {
   Save,
   Stethoscope,
   Trash2,
-  User,
   X,
 } from "lucide-react";
 
@@ -47,6 +46,7 @@ import { exportPdfDVKT } from "../../../api/ThucHienDVKTApi";
 import { exportGiayKetLuanKhamPDF, exportPhieuChiDinhXetNghiemPDF, exportTomTatKhamPDF } from "../../../api/BacSiApi";
 import { formatAppointmentDate, formatAppointmentTime } from "../../../utils/appointmentTime";
 import DemoCaseMenu from "../../../components/DemoCaseMenu";
+import MoreMenu from "../../../components/MoreMenu";
 import DemoContinueCt from "../../../components/DemoContinueCt";
 import { EXAM_CASES, createDemoExam } from "../../../utils/demoFill";
 
@@ -1354,22 +1354,35 @@ export default function ResultForm({
 
   return (
     <section className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm ring-1 ring-white">
-      <PatientSummary selected={selected} readonly={readonly} completion={completion} isLoading={isLoadingDetail} />
+      <PatientSummary selected={selected} readonly={readonly} isLoading={isLoadingDetail}>
+        {readonly ? (
+          <>
+            {canReopenConclusion && <ActionButton icon={RotateCcw} label="Mở lại" onClick={onReopen} tone="neutral" compact />}
+            <ActionButton icon={Printer} label="Trung tâm in" onClick={openPrintCenter} disabled={!canExport} compact />
+          </>
+        ) : (
+          <>
+            <DemoCaseMenu label="Điền mẫu" cases={EXAM_CASES} onPick={fillDemoExam} compact />
+            <ActionButton icon={Save} label="Lưu kết luận" onClick={onSave} tone="green" compact />
+          </>
+        )}
+        <MoreMenu items={[
+          { id: "dich-vu", icon: ClipboardList, label: "Dịch vụ khám", onClick: onOpenExamServices, disabled: examServiceLoading },
+          ...(readonly ? [] : [{ id: "in", icon: Printer, label: "Trung tâm in", onClick: openPrintCenter, disabled: !canExport }]),
+          { id: "huy", icon: Ban, label: "Hủy khám", onClick: onCancel, disabled: readonly || !canDelete, danger: true },
+        ]} />
+      </PatientSummary>
 
-      <div className="border-b border-slate-200 bg-gradient-to-r from-slate-50 via-sky-50/80 to-emerald-50/70 px-3 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <TabButton id="kham" icon={ClipboardList} label="Khám bệnh" tone="sky" activeTab={activeTab} setActiveTab={setActiveTab} />
-          <TabButton id="dvkt" icon={FlaskConical} label={`CLS (${summaryClsOrders.length})`} tone="indigo" activeTab={activeTab} setActiveTab={setActiveTab} />
-          <TabButton id="don" icon={Pill} label={localDonThuoc ? "Đơn thuốc" : "Kê đơn"} tone="amber" activeTab={activeTab} setActiveTab={setActiveTab} />
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            <ActionButton icon={ClipboardList} label="Dịch vụ khám" onClick={onOpenExamServices} disabled={!selected?.id || examServiceLoading} compact />
-            <ActionButton icon={Printer} label="Trung tâm in" onClick={openPrintCenter} disabled={!selected?.id || !canExport} tone="purple" compact />
-            <DemoCaseMenu label="Điền khám mẫu" cases={EXAM_CASES} onPick={fillDemoExam} disabled={readonly || !selected?.id} compact />
-            <ActionButton icon={Save} label="Lưu kết luận & in" onClick={onSave} disabled={readonly} tone="green" compact prominent />
-            <ActionButton icon={Ban} label="Hủy khám" onClick={onCancel} disabled={readonly || !canDelete} tone="red" compact />
-            <ActionButton icon={RotateCcw} label="Mở lại" onClick={onReopen} disabled={!canReopenConclusion} tone="orange" compact />
-            <TabButton id="ketluan" icon={FileText} label="Kết luận & giấy tờ" tone="emerald" activeTab={activeTab} setActiveTab={setActiveTab} />
+      <div className="flex shrink-0 flex-wrap items-center border-b border-slate-200 px-1">
+        <TabButton id="kham" icon={ClipboardList} label="Khám bệnh" activeTab={activeTab} setActiveTab={setActiveTab} />
+        <TabButton id="dvkt" icon={FlaskConical} label="CLS" count={summaryClsOrders.length} alert={unreadResultCount > 0} activeTab={activeTab} setActiveTab={setActiveTab} />
+        <TabButton id="don" icon={Pill} label={localDonThuoc ? "Đơn thuốc" : "Kê đơn"} activeTab={activeTab} setActiveTab={setActiveTab} />
+        <TabButton id="ketluan" icon={FileText} label="Kết luận & giấy tờ" activeTab={activeTab} setActiveTab={setActiveTab} />
+        <div className="ml-auto hidden shrink-0 items-center gap-2 px-2 text-xs font-semibold text-slate-500 min-[1450px]:flex" title="Phần hồ sơ khám đã điền">
+          <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-200">
+            <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${completion}%` }} />
           </div>
+          {completion}%
         </div>
       </div>
 
@@ -1410,8 +1423,8 @@ export default function ResultForm({
                 {/* Các nút trong bảng nằm ở cột bên phải, dễ bị khuất trên màn hình hẹp. */}
                 {unreadResultCount > 0 && (
                   <>
-                    <ActionButton icon={Eye} label={`Xem kết quả ${unreadResults[0].tenDvkt}`} onClick={() => openPdfPreview(unreadResults[0])} tone="blue" />
-                    <ActionButton icon={CheckCircle2} label="Xác nhận đã đọc" onClick={() => onMarkReadDVKT(unreadResults[0])} disabled={!canEdit} tone="green" />
+                    <ActionButton icon={Eye} label={`Xem kết quả ${unreadResults[0].tenDvkt}`} onClick={() => openPdfPreview(unreadResults[0])} tone="blue" demoId={`result-view-${unreadResults[0].id}`} />
+                    <ActionButton icon={CheckCircle2} label="Xác nhận đã đọc" onClick={() => onMarkReadDVKT(unreadResults[0])} disabled={!canEdit} tone="green" demoId={`result-read-${unreadResults[0].id}`} />
                   </>
                 )}
               </div>
@@ -1592,116 +1605,71 @@ export default function ResultForm({
   );
 }
 
-function PatientSummary({ selected, readonly, completion, isLoading }) {
+function PatientSummary({ selected, readonly, isLoading, children }) {
   const vital = selected.sinhHieu;
+  // Most record codes repeat the patient code with another prefix; show them only when they add something.
+  const number = (code) => String(code || "").replace(/^(BN|HS)-/, "");
+  const recordCode = number(selected.maHoSo) === number(selected.maBenhNhan) ? null : selected.maHoSo;
+  const identity = [
+    selected.maBenhNhan || "---",
+    recordCode && `HS ${number(recordCode)}`,
+    selected.gioiTinh,
+    selected.ngaySinh && String(selected.ngaySinh).slice(0, 10).split("-").reverse().join("/"),
+    selected.doiTuongThanhToan,
+    selected.phong?.tenPhong,
+    selected.khuTiepDon?.tenKhu,
+  ].filter(Boolean).join(" · ");
   return (
-    <div className="shrink-0 border-b border-slate-200 bg-gradient-to-r from-white via-sky-50/60 to-emerald-50/50 px-3 py-2">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-sky-600 text-white shadow-sm">
-            <User className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="truncate text-base font-bold text-slate-900">{selected.hoTen || "Đang tải..."}</h2>
-              <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${statusClass(selected.trangThai)}`}>
-                {statusLabel(selected.trangThai)}
-              </span>
-              {readonly && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
-                  <Lock className="h-3 w-3" />
-                  Khóa
-                </span>
-              )}
-              {isLoading && <span className="text-xs font-semibold text-sky-600">Đang tải chi tiết...</span>}
-            </div>
-            <div className="mt-0.5 truncate text-xs text-slate-500">
-              {selected.maBenhNhan || "---"} · HS {selected.maHoSo || "---"} · {selected.gioiTinh || "---"} · {selected.ngaySinh || "---"}
-            </div>
-            <div className="mt-0.5 truncate text-xs text-slate-500">
-              Phòng: {selected.phong?.tenPhong || "---"} · Khu: {selected.khuTiepDon?.tenKhu || "---"} · Đối tượng: {selected.doiTuongThanhToan || "---"}
-            </div>
-            {selected.appointment && (
-              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-sky-800">
-                <CalendarDays size={14} aria-hidden="true" />
-                <span className="font-medium">Lịch hẹn liên quan</span>
-                <span className="break-all">{selected.appointment.maDatLich}</span>
-                <span>· {formatAppointmentTime(selected.appointment)}, {formatAppointmentDate(selected.appointment.ngay)}</span>
-              </div>
-            )}
-          </div>
+    <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5">
+      <div className="min-w-[200px] flex-1">
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="truncate text-base font-bold leading-tight text-slate-900 min-[1450px]:text-lg">{selected.hoTen || "Đang tải..."}</h2>
+          <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold ${statusClass(selected.trangThai)}`}>
+            {statusLabel(selected.trangThai)}
+          </span>
+          {readonly && <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-label="Hồ sơ đang khóa" />}
+          {isLoading && <span className="shrink-0 text-xs font-semibold text-sky-600">Đang tải...</span>}
         </div>
-
-        <div className="flex min-w-[260px] flex-col gap-1">
-          <div className="flex items-center justify-between gap-3 text-xs font-semibold text-slate-500">
-            <span>Tiến độ</span>
-            <span>{completion}%</span>
+        <div className="mt-0.5 truncate text-xs text-slate-500" title={identity}>{identity}</div>
+        {vital && (
+          <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-600">
+            <HeartPulse className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+            Mạch {vital.mach || "---"} · HA {vital.huyetAp || "---"} · SpO2 {vital.spo2 || "---"}
           </div>
-          <div className="h-1.5 rounded-full bg-white shadow-inner">
-            <div className="h-1.5 rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-500 transition-all" style={{ width: `${completion}%` }} />
+        )}
+        {selected.appointment && (
+          <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-sky-800">
+            <CalendarDays size={14} aria-hidden="true" />
+            <span className="font-medium">Lịch hẹn liên quan</span>
+            <span className="break-all">{selected.appointment.maDatLich}</span>
+            <span>· {formatAppointmentTime(selected.appointment)}, {formatAppointmentDate(selected.appointment.ngay)}</span>
           </div>
-          {vital && (
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-500">
-              <HeartPulse className="h-3 w-3 text-emerald-600" />
-              <span>Mạch {vital?.mach || "---"}</span>
-              <span>HA {vital?.huyetAp || "---"}</span>
-              <span>SpO2 {vital?.spo2 || "---"}</span>
-            </div>
-          )}
-        </div>
+        )}
       </div>
+      <div className="flex shrink-0 items-center gap-2">{children}</div>
     </div>
   );
 }
 
-function TabButton({ id, icon: Icon, label, shortcut, activeTab, setActiveTab, tone = "sky", prominent }) {
+function TabButton({ id, icon: Icon, label, count, alert, activeTab, setActiveTab }) {
   const active = activeTab === id;
-  const tones = {
-    sky: {
-      active: "bg-white text-sky-700 shadow-sm ring-1 ring-sky-100",
-      idle: "text-slate-500 hover:bg-white hover:text-sky-700",
-      bar: "bg-sky-500",
-    },
-    indigo: {
-      active: "bg-white text-indigo-700 shadow-sm ring-1 ring-indigo-100",
-      idle: "text-slate-500 hover:bg-white hover:text-indigo-700",
-      bar: "bg-indigo-500",
-    },
-    amber: {
-      active: "bg-white text-amber-700 shadow-sm ring-1 ring-amber-100",
-      idle: "text-slate-500 hover:bg-white hover:text-amber-700",
-      bar: "bg-amber-500",
-    },
-    emerald: {
-      active: "bg-white text-emerald-700 shadow-sm ring-1 ring-emerald-100",
-      idle: "text-slate-500 hover:bg-white hover:text-emerald-700",
-      bar: "bg-emerald-500",
-    },
-    violet: {
-      active: "bg-white text-violet-700 shadow-sm ring-1 ring-violet-100",
-      idle: "text-slate-500 hover:bg-white hover:text-violet-700",
-      bar: "bg-violet-500",
-    },
-  };
-  const color = tones[tone] || tones.sky;
   return (
     <button
       type="button"
+      data-demo={`exam-tab-${id}`}
+      data-count={count}
+      aria-current={active ? "true" : undefined}
       onClick={() => setActiveTab(id)}
-      className={`relative inline-flex items-center gap-2 overflow-hidden rounded-md px-3 py-2 text-sm font-semibold transition-all whitespace-nowrap ${
-        prominent && !active ? "bg-emerald-600 text-white shadow-sm hover:bg-emerald-700" : active ? color.active : color.idle
+      className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition ${
+        active ? "border-sky-600 text-sky-700" : "border-transparent text-slate-500 hover:text-slate-800"
       }`}
     >
       <Icon className="h-4 w-4" />
       {label}
-      {shortcut && (
-        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-black ${
-          prominent && !active ? "border-white/30 bg-white/15 text-white" : "border-slate-200 bg-slate-50 text-slate-500"
-        }`}>
-          {shortcut}
-        </span>
+      {count > 0 && (
+        <span title={alert ? "Có kết quả chưa đọc" : undefined}
+          className={`rounded-full px-1.5 py-0.5 text-xs leading-none ${alert ? "bg-amber-500 text-white" : "bg-slate-200 text-slate-700"}`}>{count}</span>
       )}
-      {active && <span className={`absolute inset-x-2 bottom-0 h-0.5 rounded-full ${color.bar}`} />}
     </button>
   );
 }
@@ -1979,7 +1947,7 @@ function PaperDiagnosisFields(props) {
   return <DiagnosisFields {...props} paper />;
 }
 
-function ActionButton({ icon: Icon, label, onClick, disabled, tone = "blue", full, prominent, compact }) {
+function ActionButton({ icon: Icon, label, onClick, disabled, tone = "blue", full, prominent, compact, demoId }) {
   const tones = {
     blue: "bg-sky-600 hover:bg-sky-700 text-white",
     green: "bg-emerald-600 hover:bg-emerald-700 text-white",
@@ -1987,11 +1955,13 @@ function ActionButton({ icon: Icon, label, onClick, disabled, tone = "blue", ful
     purple: "bg-purple-600 hover:bg-purple-700 text-white",
     red: "bg-red-600 hover:bg-red-700 text-white",
     orange: "bg-orange-500 hover:bg-orange-600 text-white",
+    neutral: "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50",
   };
 
   return (
     <button
       type="button"
+      data-demo={demoId}
       onClick={onClick}
       disabled={disabled}
       className={`inline-flex items-center justify-center gap-2 rounded-md font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-white ${
@@ -2510,11 +2480,12 @@ function DVKTTable({ dsDVKT, currentLanKhamId, onEdit, onDelete, onPreview, onMa
                   ) : (
                     <button
                       type="button"
+                      data-demo={`result-read-${dv.id}`}
                       onClick={() => onMarkRead?.(dv)}
                       disabled={!canMarkRead}
                       className="inline-flex h-8 items-center justify-center rounded-md border border-indigo-200 bg-indigo-50 px-2 text-xs font-bold text-indigo-700 transition hover:bg-indigo-100"
                     >
-                      Đã đọc kết quả
+                      Xác nhận đã đọc
                     </button>
                   )
                 ) : (
@@ -2533,6 +2504,7 @@ function DVKTTable({ dsDVKT, currentLanKhamId, onEdit, onDelete, onPreview, onMa
                   {(dv.canPreview || hasSentResult(dv)) && (
                     <button
                       type="button"
+                      data-demo={`result-view-${dv.id}`}
                       onClick={() => onPreview?.(dv)}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-md text-sky-600 transition hover:bg-sky-50"
                       title="Xem kết quả"
@@ -3051,6 +3023,7 @@ function PdfPreviewModal({ preview, onClose }) {
             </a>
             <button
               type="button"
+              data-demo="result-view-close"
               onClick={onClose}
               className="inline-flex h-9 w-9 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition hover:border-red-200 hover:text-red-600"
               title="Đóng"
@@ -3071,6 +3044,7 @@ function PdfPreviewModal({ preview, onClose }) {
             </div>
           ) : (
             <iframe
+              data-demo="result-view-pdf"
               title={`PDF ${preview.title}`}
               src={blobUrl}
               className="h-full w-full rounded-lg border border-slate-200 bg-white"

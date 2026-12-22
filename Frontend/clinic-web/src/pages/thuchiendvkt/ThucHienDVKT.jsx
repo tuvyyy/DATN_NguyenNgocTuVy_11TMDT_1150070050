@@ -115,6 +115,7 @@ export default function ThucHienDVKT() {
               <div className="flex rounded-lg border border-slate-200 bg-white p-1 shadow-sm gap-1">
                 <TabButton
                   active={activeTab === "processing"}
+                  demoId="ct-tab-processing"
                   onClick={() => setActiveTab("processing")}
                   label="Đang thực hiện"
                   count={state.processing.length}
@@ -122,6 +123,7 @@ export default function ThucHienDVKT() {
                 />
                 <TabButton
                   active={activeTab === "done"}
+                  demoId="ct-tab-done"
                   onClick={() => setActiveTab("done")}
                   label="Đã hoàn thành"
                   count={state.done.length}
@@ -181,7 +183,7 @@ function Summary({ label, value, icon }) {
   );
 }
 
-function TabButton({ active, onClick, label, count, tone }) {
+function TabButton({ active, onClick, label, count, tone, demoId }) {
   const activeClass =
     tone === "emerald"
       ? "bg-emerald-600 text-white font-bold shadow-md shadow-emerald-600/10"
@@ -189,6 +191,7 @@ function TabButton({ active, onClick, label, count, tone }) {
   return (
     <button
       type="button"
+      data-demo={demoId}
       onClick={onClick}
       className={`min-w-[145px] rounded-lg px-3.5 py-1.5 text-xs transition-all duration-200 hover:-translate-y-[0.5px] ${
         active

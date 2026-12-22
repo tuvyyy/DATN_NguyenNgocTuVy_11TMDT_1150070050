@@ -41,6 +41,20 @@ test("Lỗi giữa chừng thì chạy tiếp, không thu tiền hay nhận ch�
   expect(axios.patch.mock.calls.filter(([url]) => url.includes("/send/"))).toHaveLength(1);
 });
 
+test("Xét nghiệm: nhập đủ chỉ số rồi gửi, không qua bác sĩ đọc CT", async () => {
+  const other = axios.get.getMockImplementation();
+  axios.get.mockImplementation(async (url) => (url.includes("/ketqua/full/52")
+    ? { data: { chiTieus: [{ chiTieuId: 7, tenChiTieu: "Hồng cầu", donVi: "T/L", gioiHanThap: 4, gioiHanCao: 6 }] } } : other(url)));
+  axios.post.mockImplementation(async (url, body) => ({ data: url.endsWith("/login") ? { userId: 5, token: body.TenDangNhap } : { id: 900 } }));
+  const steps = [];
+  await runDemoMiddleSteps({ idLanKham: 84302, orders: [{ id: 52, name: "Xét nghiệm máu", ct: false }] }, { pause: 0, onStep: (id) => steps.push(id) });
+  expect(steps).toEqual(["pay", "perform", "send"]);
+  const saved = axios.post.mock.calls.filter(([url]) => url.includes("/ketqua"));
+  expect(saved[0][1].ketQuaText).toMatch(/^Hồng cầu: .* T\/L \(Bình thường\)$/);
+  expect(saved[1][1]).toMatchObject({ idKetQua: 900, idChiTieu: 7, danhGia: "Bình thường" });
+  expect(axios.patch.mock.calls.map(([url]) => url.split("/dvkt/")[1])).toEqual(["nhan/52", "hoanthanh/52", "duyet/52", "send/52"]);
+});
+
 test("Không có hóa đơn của bệnh nhân thì dừng, không thu nhầm người khác", async () => {
   axios.get.mockResolvedValue({ data: { items: [{ idLanKham: 1, maHd: "HDCLS-1" }] } });
   await expect(runDemoMiddleSteps(order, { pause: 0 })).rejects.toThrow("Không tìm thấy hóa đơn");

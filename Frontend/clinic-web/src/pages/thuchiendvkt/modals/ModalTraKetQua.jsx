@@ -2,17 +2,9 @@ import React, { useCallback, useEffect, useState } from "react";
 import Swal from "sweetalert2";
 import { User, Hash, Activity, FileText } from "lucide-react";
 import DemoCaseMenu from "../../../components/DemoCaseMenu";
-import { RESULT_CASES, createDemoCtResult, createDemoIndicatorValue } from "../../../utils/demoFill";
+import { RESULT_CASES, createDemoCtResult, createDemoIndicatorValue, createDemoSummary, evaluateIndicator as evaluateValue, indicatorLine } from "../../../utils/demoFill";
 import { fetchFullKetQua, saveKetQuaChiTiet, saveKetQuaTong } from "../../../api/ThucHienDVKTApi";
 import { ThucHienDVKTController } from "../../../controllers/ThucHienDVKTController";
-
-const evaluateValue = (value, minimum, maximum) => {
-  const number = Number.parseFloat(value);
-  if (Number.isNaN(number)) return "";
-  if (minimum !== null && minimum !== undefined && number < Number(minimum)) return "Thấp";
-  if (maximum !== null && maximum !== undefined && number > Number(maximum)) return "Cao";
-  return "Bình thường";
-};
 
 export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
   const orderId = chiDinh?.id;
@@ -60,12 +52,7 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
   useEffect(() => {
     const generated = indicators
       .filter((item) => item.value)
-      .map(
-        (item) =>
-          `${item.name}: ${item.value}${item.unit ? ` ${item.unit}` : ""}${
-            item.assessment ? ` (${item.assessment})` : ""
-          }`
-      )
+      .map((item) => indicatorLine(item.name, item.value, item.unit, item.assessment))
       .join("\n");
     if (generated) setSummary(generated);
   }, [indicators]);
@@ -93,7 +80,7 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
       return;
     }
     if (!indicators.length) {
-      setSummary(abnormal ? "Kết quả có chỉ số bất thường, đề nghị đối chiếu lâm sàng." : "Kết quả trong giới hạn bình thường.");
+      setSummary(createDemoSummary(info?.tenDvkt || chiDinh?.tenDvkt, abnormal));
       return;
     }
     // Abnormal case: every other indicator falls outside the range, so the screen shows both states.
@@ -161,6 +148,7 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
           </div>
           <button
             type="button"
+            data-demo="result-close"
             onClick={onClose}
             className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20 transition-all duration-200 font-bold text-base shadow-sm"
           >
@@ -300,6 +288,7 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
           />
           <button
             type="button"
+            data-demo="result-save"
             onClick={saveAll}
             disabled={loading || saving || !orderId}
             className="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-6 py-2.5 text-sm font-bold text-white shadow-md transition-all duration-150 hover:-translate-y-[0.5px] active:translate-y-0 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-450 disabled:shadow-none"

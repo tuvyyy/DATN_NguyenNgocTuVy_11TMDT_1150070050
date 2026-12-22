@@ -5,7 +5,7 @@ const ACTIVE_KEY = "tiuv_demo_flow";
 const NEXT_KEY = "tiuv_demo_next";
 // The patient just received: { idLanKham, idPhong }. Kept until the visit is concluded.
 const VISIT_KEY = "tiuv_demo_visit";
-// The CT orders just created: { idLanKham, orders: [{ id, name }] }.
+// The orders just created: { idLanKham, orders: [{ id, name, ct }] }.
 const ORDER_KEY = "tiuv_demo_order";
 export const DEMO_STEP_EVENT = "tiuv:demo-step";
 
@@ -51,6 +51,12 @@ export function setDemoFlow(active) {
   if (active) sessionStorage.setItem(ACTIVE_KEY, "1");
   else [ACTIVE_KEY, VISIT_KEY, ORDER_KEY].forEach((key) => sessionStorage.removeItem(key));
   window.dispatchEvent(new Event(DEMO_STEP_EVENT));
+}
+
+// Opens this visit the next time the doctor's screen loads.
+export function rememberDemoVisit(visit) {
+  sessionStorage.setItem(ACTIVE_KEY, "1");
+  sessionStorage.setItem(VISIT_KEY, JSON.stringify(visit));
 }
 
 export function finishDemoStep(name, detail) {

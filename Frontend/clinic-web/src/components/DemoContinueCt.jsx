@@ -17,17 +17,17 @@ export default function DemoContinueCt({ idLanKham, orders }) {
 
   const waiting = orders.filter((order) => !CLOSED.includes(String(order.trangThai || "").toLowerCase()));
   // The floating button already offers it right after ordering.
-  if (!idLanKham || !waiting.length || waiting.some((order) => order.loaiKetQua !== "CT") || step?.id === "order") return null;
+  if (!idLanKham || !waiting.length || step?.id === "order") return null;
 
   const finish = () => {
     clearDemoStep();
     window.dispatchEvent(new CustomEvent("dvkt-updated", { detail: { showResults: true } }));
-    toast.success("Đã có kết quả CT. Bác sĩ đọc kết quả rồi kết luận.");
+    toast.success("Đã có kết quả. Bác sĩ đọc kết quả rồi kết luận.");
   };
   return (
     <div className="w-fit overflow-hidden rounded-xl bg-emerald-600 text-white shadow-sm">
       <DemoAutoRun key={idLanKham} onRunning={() => {}} onDone={finish}
-        order={{ idLanKham, orders: waiting.map((order) => ({ id: order.id, name: order.tenDvkt })) }} />
+        order={{ idLanKham, orders: waiting.map((order) => ({ id: order.id, name: order.tenDvkt, ct: order.loaiKetQua === "CT" })) }} />
     </div>
   );
 }

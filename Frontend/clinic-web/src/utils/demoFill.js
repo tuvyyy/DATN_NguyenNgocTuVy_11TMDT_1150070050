@@ -472,6 +472,28 @@ const CT_FINDINGS = {
   },
 };
 
+// General result of a service that has no indicators to measure.
+export function createDemoSummary(serviceName = "", abnormal = false) {
+  if (abnormal) return "Kết quả có chỉ số bất thường, đề nghị đối chiếu lâm sàng.";
+  const name = normalize(serviceName);
+  if (name.includes("dien tam do") || name.includes("ecg")) return "Nhịp xoang đều, tần số 76 lần/phút. Trục điện tim bình thường. Không thấy ST chênh.";
+  if (name.includes("sieu am")) return "Cấu trúc và kích thước trong giới hạn bình thường. Không thấy hình ảnh bất thường khu trú.";
+  if (name.includes("x-quang")) return "Cấu trúc xương và phần mềm trong giới hạn bình thường. Không thấy tổn thương khu trú.";
+  return "Kết quả trong giới hạn bình thường.";
+}
+
+// One line of the general result: "WBC: 7.1 10^9/L (Bình thường)". The catalogue writes "-" for "no unit".
+export const indicatorLine = (name, value, unit, assessment) =>
+  `${name}: ${value}${unit && unit !== "-" ? ` ${unit}` : ""}${assessment ? ` (${assessment})` : ""}`;
+
+export function evaluateIndicator(value, minimum, maximum) {
+  const number = Number.parseFloat(value);
+  if (Number.isNaN(number)) return "";
+  if (minimum !== null && minimum !== undefined && number < Number(minimum)) return "Thấp";
+  if (maximum !== null && maximum !== undefined && number > Number(maximum)) return "Cao";
+  return "Bình thường";
+}
+
 export function createDemoCtResult(serviceName = "", doctors = [], caseId = "binh_thuong") {
   const region = normalize(serviceName).includes("nguc") ? "chest" : "brain";
   const finding = CT_FINDINGS[region][caseId] || CT_FINDINGS[region].binh_thuong;
@@ -493,7 +515,9 @@ export function createDemoCtResult(serviceName = "", doctors = [], caseId = "bin
 export function createDemoIndicatorValue(minimum, maximum, abnormal = false) {
   const low = Number.parseFloat(minimum);
   const high = Number.parseFloat(maximum);
-  const round = (value) => String(Math.round(value * 10) / 10);
+  // Narrow ranges such as 1.003 - 1.030 need more decimals to stay inside.
+  const scale = high - low < 0.1 ? 1000 : high - low < 1 ? 100 : 10;
+  const round = (value) => String(Math.round(value * scale) / scale);
   if (abnormal) {
     if (Number.isFinite(high)) return round(high * 1.3 + 0.1);
     if (Number.isFinite(low)) return round(low * 0.6);

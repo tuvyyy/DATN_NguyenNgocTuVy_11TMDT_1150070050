@@ -70,7 +70,7 @@ export default function DemoCaseMenu({ label, cases, onPick, disabled = false, c
         aria-expanded={open}
         onClick={toggle}
         className={`inline-flex items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 font-bold text-violet-700 transition hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-60 ${
-          compact ? "px-2.5 py-1.5 text-xs" : "px-4 py-2 text-sm"
+          compact ? "h-9 px-2.5 text-xs" : "px-4 py-2 text-sm"
         }`}
       >
         <Shuffle size={compact ? 13 : 15} aria-hidden="true" />
