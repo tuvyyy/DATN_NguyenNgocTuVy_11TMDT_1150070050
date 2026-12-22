@@ -23,6 +23,7 @@ function statusClass(status) {
     case "DANG_KHAM":
       return "bg-blue-50 text-blue-700 border-blue-200";
     case "DA_KHAM":
+    case "DA_DOC_CT":
       return "bg-emerald-50 text-emerald-700 border-emerald-200";
     case "DA_HUY":
       return "bg-slate-100 text-slate-500 border-slate-200";
@@ -37,6 +38,8 @@ function statusLabel(status) {
     DANG_KHAM: "Đang khám",
     DA_KHAM: "Đã khám",
     DA_HUY: "Đã hủy",
+    CHO_DOC_CT: "Chờ đọc CT",
+    DA_DOC_CT: "Đã xác nhận CT",
   };
   return map[status] || status || "Chờ khám";
 }
@@ -140,6 +143,7 @@ export default function PatientList({
               <button
                 key={bn.id}
                 type="button"
+                data-demo={bn.demoId}
                 onClick={() => onSelect(bn)}
                 className={`mb-2 w-full rounded-lg border p-3 text-left transition-all hover:-translate-y-0.5 hover:border-sky-300 hover:bg-sky-50/60 hover:shadow-sm ${
                   active ? "border-sky-600 bg-sky-100 shadow-md ring-2 ring-sky-300/70" : "border-slate-200 bg-white"
@@ -164,7 +168,7 @@ export default function PatientList({
                   <span className={`shrink-0 rounded-md border px-2 py-1 text-[11px] font-bold ${
                     active ? "border-sky-600 bg-sky-600 text-white" : "border-sky-200 bg-white text-sky-700"
                   }`}>
-                    STT {bn.sttKham || "--"}
+                    {bn.badge || `STT ${bn.sttKham || "--"}`}
                   </span>
                 </div>
 

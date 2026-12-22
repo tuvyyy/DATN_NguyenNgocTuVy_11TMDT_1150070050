@@ -127,13 +127,15 @@ function statusLabel(status) {
     DA_HUY: "Đã hủy",
     CHO_THANH_TOAN: "Chờ thanh toán",
     DA_THANH_TOAN: "Đã thanh toán",
+    CHO_DOC_CT: "Chờ đọc CT",
+    DA_DOC_CT: "Đã xác nhận CT",
   };
   return map[status] || status || "---";
 }
 
 function statusClass(status) {
   if (status === "DANG_KHAM") return "border-blue-200 bg-blue-50 text-blue-700";
-  if (status === "DA_KHAM") return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  if (status === "DA_KHAM" || status === "DA_DOC_CT") return "border-emerald-200 bg-emerald-50 text-emerald-700";
   if (status === "DA_HUY") return "border-slate-200 bg-slate-100 text-slate-500";
   return "border-sky-200 bg-sky-50 text-sky-700";
 }
@@ -1605,7 +1607,7 @@ export default function ResultForm({
   );
 }
 
-function PatientSummary({ selected, readonly, isLoading, children }) {
+export function PatientSummary({ selected, readonly, isLoading, children }) {
   const vital = selected.sinhHieu;
   // Most record codes repeat the patient code with another prefix; show them only when they add something.
   const number = (code) => String(code || "").replace(/^(BN|HS)-/, "");
@@ -1618,6 +1620,7 @@ function PatientSummary({ selected, readonly, isLoading, children }) {
     selected.doiTuongThanhToan,
     selected.phong?.tenPhong,
     selected.khuTiepDon?.tenKhu,
+    selected.dichVu,
   ].filter(Boolean).join(" · ");
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2.5">
@@ -1651,7 +1654,7 @@ function PatientSummary({ selected, readonly, isLoading, children }) {
   );
 }
 
-function TabButton({ id, icon: Icon, label, count, alert, activeTab, setActiveTab }) {
+export function TabButton({ id, icon: Icon, label, count, alert, activeTab, setActiveTab, disabled, title }) {
   const active = activeTab === id;
   return (
     <button
@@ -1659,10 +1662,12 @@ function TabButton({ id, icon: Icon, label, count, alert, activeTab, setActiveTa
       data-demo={`exam-tab-${id}`}
       data-count={count}
       aria-current={active ? "true" : undefined}
+      disabled={disabled}
+      title={title}
       onClick={() => setActiveTab(id)}
       className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-semibold transition ${
         active ? "border-sky-600 text-sky-700" : "border-transparent text-slate-500 hover:text-slate-800"
-      }`}
+      } disabled:cursor-not-allowed disabled:text-slate-400`}
     >
       <Icon className="h-4 w-4" />
       {label}
@@ -1947,7 +1952,7 @@ function PaperDiagnosisFields(props) {
   return <DiagnosisFields {...props} paper />;
 }
 
-function ActionButton({ icon: Icon, label, onClick, disabled, tone = "blue", full, prominent, compact, demoId }) {
+export function ActionButton({ icon: Icon, label, onClick, disabled, tone = "blue", full, prominent, compact, demoId }) {
   const tones = {
     blue: "bg-sky-600 hover:bg-sky-700 text-white",
     green: "bg-emerald-600 hover:bg-emerald-700 text-white",
@@ -2188,7 +2193,7 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
   );
 }
 
-function PaperInfoLine({ label, value }) {
+export function PaperInfoLine({ label, value }) {
   return (
     <div className="flex min-w-0 gap-2 border-b border-dotted border-slate-300 pb-1">
       <span className="shrink-0 font-semibold">{label}:</span>

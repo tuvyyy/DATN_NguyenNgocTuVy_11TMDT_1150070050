@@ -1,4 +1,4 @@
-import CtReview, { CtReviewBoard } from "./components/CtReview";
+import CtReview, { CtReviewWorkspace } from "./components/CtReview";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "react-toastify";
 
@@ -228,29 +228,29 @@ export default function BacSi() {
   }
 
   if (!phongList.length) {
+    // Bác sĩ đọc CT không cần phòng khám: vẫn đọc và xác nhận được các kết quả được phân công.
     return (
-      <MainLayout
-        headerContext={{
-          title: `${user.hoTen || user.tenDangNhap || "Người dùng"} | Chưa phân phòng`,
-          subtitle: "Có quyền xem màn khám, nhưng chưa có phạm vi dữ liệu.",
-        }}
-      >
-        {/* Bác sĩ đọc CT không cần phòng khám: vẫn đọc và xác nhận được các kết quả được phân công. */}
-        <CtReviewBoard>
-        <div className="flex h-full min-h-[60vh] items-center justify-center bg-slate-100 p-6">
-          <div className="max-w-xl rounded-lg border border-amber-200 bg-white p-6 text-center shadow-sm">
-            <div className="text-lg font-bold text-slate-800">{roomError ? "Không tải được danh sách phòng" : "Tài khoản chưa được phân khoa/phòng"}</div>
-            <p className="mt-2 text-sm text-slate-600">
-              {roomError ? "Kiểm tra kết nối rồi thử lại." : "Vui lòng liên hệ quản trị để được phân phòng khám."}
-            </p>
-            <button type="button" disabled={checkingRooms} onClick={refreshRooms}
-              className="mt-4 rounded-md bg-sky-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
-              {checkingRooms ? "Đang tải" : "Làm mới"}
-            </button>
+      <CtReviewWorkspace user={user}>
+        <MainLayout
+          headerContext={{
+            title: `${user.hoTen || user.tenDangNhap || "Người dùng"} | Chưa phân phòng`,
+            subtitle: "Có quyền xem màn khám, nhưng chưa có phạm vi dữ liệu.",
+          }}
+        >
+          <div className="flex h-full min-h-[60vh] items-center justify-center bg-slate-100 p-6">
+            <div className="max-w-xl rounded-lg border border-amber-200 bg-white p-6 text-center shadow-sm">
+              <div className="text-lg font-bold text-slate-800">{roomError ? "Không tải được danh sách phòng" : "Tài khoản chưa được phân khoa/phòng"}</div>
+              <p className="mt-2 text-sm text-slate-600">
+                {roomError ? "Kiểm tra kết nối rồi thử lại." : "Hiện không có phiếu CT nào chờ đọc. Muốn khám bệnh, liên hệ quản trị để được phân phòng."}
+              </p>
+              <button type="button" disabled={checkingRooms} onClick={refreshRooms}
+                className="mt-4 rounded-md bg-sky-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                {checkingRooms ? "Đang tải" : "Làm mới"}
+              </button>
+            </div>
           </div>
-        </div>
-        </CtReviewBoard>
-      </MainLayout>
+        </MainLayout>
+      </CtReviewWorkspace>
     );
   }
 
