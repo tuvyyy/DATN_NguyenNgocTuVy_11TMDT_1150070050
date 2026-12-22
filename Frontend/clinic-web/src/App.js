@@ -13,6 +13,7 @@ import {
 
 // ===== Pages =====
 import AuthPage from "./pages/AuthPage.jsx";
+import DemoNextStep from "./components/DemoNextStep";
 import PoliciesPage from "./pages/PoliciesPage";
 import StaffDashboard from "./pages/StaffDashboard.jsx";
 import TaiKhoanCaNhan from "./pages/TaiKhoanCaNhan.jsx";
@@ -219,6 +220,7 @@ export default function App() {
           }
         />
       </Routes>
+      <DemoNextStep />
       {sessionExpired.open && (
         <SessionExpiredModal message={sessionExpired.message} onConfirm={returnToLogin} />
       )}

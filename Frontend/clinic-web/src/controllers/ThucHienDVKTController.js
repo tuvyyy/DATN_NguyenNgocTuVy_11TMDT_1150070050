@@ -1,3 +1,4 @@
+import { finishDemoStep } from "../utils/demoFlow";
 import Swal from "sweetalert2";
 import {
   approveKetQua, cancelApproveKetQua, exportPdfDVKT, fetchFullKetQua,
@@ -70,11 +71,12 @@ export const handleSaveChiTiet = async (payload, refresh) => {
   }
 };
 
-export const handleDuyet = async (id, refresh) => {
+export const handleDuyet = async (id, refresh, isCt = false) => {
   try {
     await approveKetQua(id);
     await Swal.fire("Đã duyệt kết quả", "Kết quả đã được khóa để chuẩn bị gửi.", "success");
     await refresh?.();
+    if (isCt) finishDemoStep("ctApproved");
   } catch (error) { showActionError(error, "Không thể duyệt kết quả"); }
 };
 
@@ -91,6 +93,7 @@ export const handleGui = async (id, refresh) => {
     await sendKetQua(id);
     await Swal.fire("Đã gửi kết quả", "Kết quả đã được chuyển về phòng khám.", "success");
     await refresh?.();
+    finishDemoStep("resultSent");
   } catch (error) { showActionError(error, "Không thể gửi kết quả"); }
 };
 

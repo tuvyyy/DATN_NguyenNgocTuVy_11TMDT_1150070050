@@ -61,3 +61,14 @@ test("Đổi mã nhân viên sau khi chọn vai trò sẽ bỏ điều hướng 
   fireEvent.click(login.getByRole("button", { name: "Đăng nhập" }));
   await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/dashboard"));
 });
+
+test("Đường dẫn chuyển bước điền sẵn tài khoản và mở đúng trang kế tiếp", async () => {
+  window.history.pushState({}, "", "/login?buoc=du-bao");
+  const { container } = render(<AuthPage />);
+  const login = within(container.querySelector(".sign-in-container"));
+  expect(login.getByPlaceholderText("VD: NV001").value).toBe("admin@example.com");
+  expect(axios.post).not.toHaveBeenCalled();
+  fireEvent.click(login.getByRole("button", { name: "Đăng nhập" }));
+  await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/admin/du-bao?kich-ban=ket-qua"));
+  window.history.pushState({}, "", "/login");
+});

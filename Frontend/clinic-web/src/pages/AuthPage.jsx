@@ -24,6 +24,7 @@ import {
   UserCheck,
   UserPlus,
 } from "lucide-react";
+import { demoStepFromUrl, setDemoFlow } from "../utils/demoFlow";
 
 // =========================================================================
 // API Helpers & Global Configs
@@ -194,14 +195,22 @@ function LoginNotice({ notice }) {
   );
 }
 
+// /login?buoc=thu-ngan opens with the account of that presentation step already filled in.
+const accountFromUrl = () => {
+  const step = demoStepFromUrl(window.location.search);
+  const account = step && QUICK_LOGIN_ACCOUNTS.find((item) => item.id === step.account);
+  return account ? { ...account, redirectTo: step.redirectTo || account.redirectTo } : null;
+};
+
 function LoginForm({ onLoginSuccess, onSwitch }) {
   const navigate = useNavigate();
-  const [tenDangNhap, setTenDangNhap] = useState("");
-  const [matKhau, setMatKhau] = useState("");
+  const [startAccount] = useState(accountFromUrl);
+  const [tenDangNhap, setTenDangNhap] = useState(startAccount?.username || "");
+  const [matKhau, setMatKhau] = useState(startAccount?.password || "");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [selectedAccount, setSelectedAccount] = useState(null);
+  const [selectedAccount, setSelectedAccount] = useState(startAccount);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
   const [notice, setNotice] = useState({ type: "", title: "", message: "" });
   const quickMenuRef = useRef(null);
@@ -253,6 +262,7 @@ function LoginForm({ onLoginSuccess, onSwitch }) {
         localStorage.setItem("userInfo", JSON.stringify(user));
         localStorage.setItem("access_token", data.token);
         localStorage.setItem("tiuv_auth_api_base", apiBase);
+        setDemoFlow(Boolean(selectedAccount));
         window.dispatchEvent(new Event("userInfoUpdated"));
         if (typeof onLoginSuccess === "function") onLoginSuccess(user);
 
@@ -414,6 +424,7 @@ function LoginForm({ onLoginSuccess, onSwitch }) {
 
           <button
             type="submit"
+            autoFocus={Boolean(startAccount)}
             disabled={loading}
             className="auth-submit group mt-1 flex w-full items-center justify-center gap-2 rounded-[14px] border-none px-5 py-3.5 text-[15px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-70"
           >

@@ -1,3 +1,4 @@
+import { finishDemoStep } from "../../../../utils/demoFlow";
 import Swal from "sweetalert2";
 import React, { useEffect, useState } from "react";
 import { Activity } from "lucide-react";
@@ -142,6 +143,7 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
       }
 
       onClose(true, { chiDinhIds: createdIds });
+      if (createdIds.length) finishDemoStep("order");
     } catch (err) {
       console.error("[ModalChiDinhDVKT] Lỗi handleSubmit()", err);
       if (printWindow && !printWindow.closed) printWindow.close();

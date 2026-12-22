@@ -1,3 +1,4 @@
+import { finishDemoStep } from "../utils/demoFlow";
 import React, { useEffect, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
@@ -139,6 +140,7 @@ function RoomAssignmentWorkspace({ encounterId }) {
       trangThai: response.data?.alreadyAssigned ? previous.trangThai : "CHO_KHAM",
       assignedRooms: [{ ...selectedRoom, ...response.data }],
     }));
+    finishDemoStep("reception");
   };
 
   const returnToReception = (

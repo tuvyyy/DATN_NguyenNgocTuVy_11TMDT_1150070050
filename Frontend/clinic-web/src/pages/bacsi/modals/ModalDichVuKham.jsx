@@ -1,3 +1,4 @@
+import { finishDemoStep } from "../../../utils/demoFlow";
 import React, { useEffect, useRef, useState } from "react";
 import { getExamServices, selectExamServices } from "../../../api/BacSiApi";
 
@@ -39,6 +40,7 @@ export default function ModalDichVuKham({ visitId, onClose }) {
         invoice,
         orderedServices: invoice.orderedServices,
       }));
+      finishDemoStep("examService");
     } catch (err) {
       setError(err.response?.data?.message || "Không lưu được dịch vụ khám.");
     } finally {

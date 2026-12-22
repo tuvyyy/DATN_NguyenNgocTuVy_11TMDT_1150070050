@@ -1,3 +1,4 @@
+import { finishDemoStep } from "../../../utils/demoFlow";
 import React,{useState,useEffect} from "react";
 import {createPortal} from "react-dom";
 import {http} from "../../../api/BacSiApi";
@@ -24,6 +25,7 @@ export default function CtReview(){
       setQueue(list=>list.filter(x=>x.id!==active.id));
       setActive(null);
       toast.success("Đã xác nhận kết quả CT. Kỹ thuật viên có thể gửi kết quả.");
+      finishDemoStep("ctConfirmed");
     }catch{toast.error("Không thể xác nhận. Hãy tải lại và kiểm tra phân công.");}
     finally{setBusy(false);}
   }

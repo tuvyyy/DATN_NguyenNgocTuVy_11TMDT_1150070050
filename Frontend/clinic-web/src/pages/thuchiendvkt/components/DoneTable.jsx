@@ -31,9 +31,9 @@ export default function DoneTable({ data = [], loading = false, refresh = () => 
 
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
 
-  const approve = async (id) => {
+  const approve = async (id, code) => {
     const result = await Swal.fire({ title: "Duyệt kết quả?", text: "Kết quả sau khi duyệt sẽ không thể chỉnh sửa cho đến khi hủy duyệt.", icon: "question", showCancelButton: true, confirmButtonText: "Duyệt", cancelButtonText: "Quay lại", confirmButtonColor: "#059669" });
-    if (result.isConfirmed) await ThucHienDVKTController.handleDuyet(id, refresh);
+    if (result.isConfirmed) await ThucHienDVKTController.handleDuyet(id, refresh, /^CDHA-CT-/i.test(code));
   };
 
   const cancelApproval = async (id) => {
@@ -142,7 +142,7 @@ export default function DoneTable({ data = [], loading = false, refresh = () => 
                           !sent && (
                             <button
                               type="button"
-                              onClick={() => approve(item.id)}
+                              onClick={() => approve(item.id, item.maDvkt)}
                               disabled={!hasResult}
                               title={hasResult ? "Duyệt kết quả" : "Chưa có kết quả để duyệt"}
                               className="h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 hover:shadow-md hover:shadow-emerald-600/15 px-3 text-xs font-bold text-white shadow-sm transition-all duration-150 hover:-translate-y-[0.5px] active:translate-y-0 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none disabled:hover:translate-y-0"

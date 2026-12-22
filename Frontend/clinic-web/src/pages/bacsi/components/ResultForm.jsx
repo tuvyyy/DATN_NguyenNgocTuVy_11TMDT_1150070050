@@ -1,3 +1,4 @@
+import { finishDemoStep } from "../../../utils/demoFlow";
 import { hasSentResult, isBlockingClsStatus } from "./clinicalOrderStatus";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Swal from "sweetalert2";
@@ -675,6 +676,7 @@ export default function ResultForm({
       setActiveTab("ketluan");
       setPrintCenterOpen(true);
       toast.info("Đã lưu kết luận. Trung tâm in giấy tờ đã sẵn sàng.");
+      finishDemoStep("concluded");
     }
   };
 

@@ -1,3 +1,4 @@
+import { finishDemoStep } from "../utils/demoFlow";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -165,6 +166,8 @@ export default function ThuNganDetail() {
         : "";
       await Swal.fire("Thanh toán thành công", `Hóa đơn đã được thanh toán.${queueText}`, "success");
       await loadBill();
+      if (bill.maHd?.startsWith("HDCLS")) finishDemoStep("paidOrder");
+      if (bill.maHd?.startsWith("HDKHAM")) finishDemoStep("paidExam");
     } catch (error) {
       Swal.fire(
         "Thanh toán không thành công",
