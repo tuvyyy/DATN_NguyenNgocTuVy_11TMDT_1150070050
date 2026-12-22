@@ -15,12 +15,12 @@ const serve = (row, bills = [{ idLanKham: 1, maHd: "HDCLS-1" }, { idLanKham: 9, 
 
 beforeEach(() => jest.resetAllMocks());
 
-test("Chọn đúng hóa đơn của bệnh nhân và lên kế hoạch khoảng 30 giây", async () => {
+test("Chọn đúng hóa đơn của bệnh nhân và lên kế hoạch khoảng 35 giây", async () => {
   serve({ trangThai: "pending", daThanhToan: false });
   const plan = await preparePilot(order);
   expect(plan.bill.maHd).toBe("HDCLS-2");
   expect(plan.patient).toBe("Nguyễn Văn A");
-  expect(plan.total).toBe(30000);
+  expect(plan.total).toBe(35000);
   expect(["nhan", "ketqua", "hoanthanh", "duyet", "review", "send"].every((call) => plan.todo(call, 51))).toBe(true);
 });
 
@@ -38,7 +38,7 @@ test("Dịch vụ không phải CT thì bỏ bước bác sĩ đọc CT và ng�
   expect(plan.steps.map((step) => step.id)).toEqual(["pay", "perform", "send", "return"]);
   expect(plan.todo("review", 51)).toBe(false);
   expect(plan.staysForSending).toBe(true);
-  expect(plan.total).toBeLessThan(30000);
+  expect(plan.total).toBe(28000);
 });
 
 test("Không có hóa đơn của bệnh nhân thì dừng trước khi bấm gì", async () => {

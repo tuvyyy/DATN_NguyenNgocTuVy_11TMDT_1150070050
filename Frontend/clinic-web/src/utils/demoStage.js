@@ -7,7 +7,7 @@ const POLL = 40;
 const FIND_TIMEOUT = 9000;
 const COVER_TIME = 1500;
 const MIN_PACE = 260;
-const MAX_PACE = 950;
+const MAX_PACE = 1200;
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 export const byDemoId = (id) => () => document.querySelector(`[data-demo="${id}"]`);

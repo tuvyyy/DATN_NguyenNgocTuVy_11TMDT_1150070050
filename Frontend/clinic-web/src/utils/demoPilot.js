@@ -7,7 +7,7 @@ const API = `${API_ORIGIN}/api`;
 export const PILOT_EVENT = "tiuv:demo-pilot";
 const EXTRA_ORDER_SECONDS = 8;
 // Without the CT reviewer there are two role changes fewer.
-export const pilotSeconds = (orders) => (needsCtReview(orders) ? 30 : 23) + EXTRA_ORDER_SECONDS * (orders.length - 1);
+export const pilotSeconds = (orders) => (needsCtReview(orders) ? 35 : 28) + EXTRA_ORDER_SECONDS * (orders.length - 1);
 
 export const startDemoPilot = (order) => window.dispatchEvent(new CustomEvent(PILOT_EVENT, { detail: order }));
 
