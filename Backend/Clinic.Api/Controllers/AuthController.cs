@@ -179,7 +179,8 @@ namespace Clinic.Api.Controllers
             if (!ok)
             {
                 user.SoLanSai = (user.SoLanSai ?? 0) + 1;
-                if (user.SoLanSai >= 5)
+                // Guests share a few accounts: one person's typing mistakes must not lock out the others.
+                if (user.SoLanSai >= 5 && !_config.GetValue<bool>("GuestMode"))
                 {
                     user.HoatDong = false;
                     user.SoLanKhoa = (user.SoLanKhoa ?? 0) + 1;

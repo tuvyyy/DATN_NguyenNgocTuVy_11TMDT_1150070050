@@ -564,6 +564,8 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 app.UseStaticFiles(new StaticFileOptions { FileProvider = new ClinicalResultFiles(app.Environment.WebRootFileProvider) });
 
+app.UseGuestMode();
+
 // MUST BE BEFORE Authentication
 app.UseRouting();
 
@@ -575,6 +577,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.MapHub<OperationsHub>("/hubs/operations");
+app.MapGuestSite();
 
 app.Run();
 

@@ -1,8 +1,9 @@
+import { API_ORIGIN } from "../api/apiBase";
 import axios from "axios";
 import { DEMO_PASS, DEMO_USERNAMES } from "./demoAccounts";
 import { createDemoCtResult } from "./demoFill";
 
-const API = "https://localhost:7007/api";
+const API = `${API_ORIGIN}/api`;
 
 export const AUTO_RUN_STEPS = [
   { id: "pay", label: "Thu ngân thu tiền mặt" },

@@ -1,8 +1,9 @@
+import { API_ORIGIN } from "./apiBase";
 // src/api/DanhMucDVKTApi.js
 import axios from "axios";
 import { operationsToken } from "./OperationsApi";
 
-const BASE = "https://localhost:7007/api/admin/dvkt";
+const BASE = `${API_ORIGIN}/api/admin/dvkt`;
 
 const api = axios.create({
   baseURL: BASE,

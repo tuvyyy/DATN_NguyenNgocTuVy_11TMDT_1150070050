@@ -1,3 +1,4 @@
+import { API_ORIGIN } from "../api/apiBase";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -17,7 +18,7 @@ async function request(path = "", data, method = data ? "PUT" : "GET") {
     token = user?.accessToken || user?.token || user?.jwt || user?.access_token;
   }
   const response = await axios({
-    url: "https://localhost:7007/api/chinh-sach" + path,
+    url: `${API_ORIGIN}/api/chinh-sach` + path,
     method, data, timeout: 15000, headers: token ? { Authorization: "Bearer " + token } : {},
   });
   return response.data;

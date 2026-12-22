@@ -1,6 +1,7 @@
+import { API_ORIGIN } from "./apiBase";
 import axios from "axios";
 
-const API_ROOT = "https://localhost:7007/api";
+const API_ROOT = `${API_ORIGIN}/api`;
 const API_BASE = `${API_ROOT}/ktv/dvkt`;
 
 // Lấy token tự động

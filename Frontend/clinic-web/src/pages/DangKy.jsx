@@ -1,3 +1,4 @@
+import { API_ORIGINS } from "../api/apiBase";
 import React, { useState } from "react";
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
@@ -19,7 +20,7 @@ import {
   UserPlus,
 } from "lucide-react";
 
-const AUTH_API_BASES = ["http://localhost:5006", "https://localhost:7007"];
+const AUTH_API_BASES = API_ORIGINS;
 
 const requestAuthApi = async (method, path, data, stopOnClientError = true) => {
   let lastErr;

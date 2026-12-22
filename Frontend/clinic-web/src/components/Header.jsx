@@ -1,3 +1,4 @@
+import { API_ORIGIN } from "../api/apiBase";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
@@ -29,7 +30,7 @@ export default function Header({ context }) {
       const user = JSON.parse(localStorage.getItem("userInfo") || "{}");
       setUserName(user.fullName || user.hoTen || user.tenDangNhap || "Người dùng");
       const raw = user.anhDaiDien || "";
-      const base = localStorage.getItem("tiuv_auth_api_base") || "https://localhost:7007";
+      const base = localStorage.getItem("tiuv_auth_api_base") || API_ORIGIN;
       setAvatarUrl(raw && !/^https?:\/\//i.test(raw) ? `${base}${raw}` : raw);
     } catch { setUserName("Người dùng"); setAvatarUrl(""); }
   }, []);

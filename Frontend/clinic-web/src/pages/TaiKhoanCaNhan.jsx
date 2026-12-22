@@ -1,3 +1,4 @@
+import { API_ORIGINS } from "../api/apiBase";
 import { operationsToken } from "../api/OperationsApi";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
@@ -16,7 +17,7 @@ import {
 } from "lucide-react";
 import MainLayout from "../layouts/MainLayout";
 
-const AUTH_API_BASES = ["https://localhost:7007", "http://localhost:5006"];
+const AUTH_API_BASES = API_ORIGINS;
 const AUTH_API_BASE_KEY = "tiuv_auth_api_base";
 
 const TEXT = {

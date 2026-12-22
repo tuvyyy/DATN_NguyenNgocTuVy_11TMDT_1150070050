@@ -1,3 +1,4 @@
+import { API_ORIGIN } from "./apiBase";
 // ============================================
 // src/api/BacSiApi.js
 // ============================================
@@ -7,7 +8,7 @@ import axios from "axios";
 /** ============================================
  *  Axios instance + helpers
  *  ============================================ */
-const BASE_URL = "https://localhost:7007";
+const BASE_URL = API_ORIGIN;
 
 // Lấy token
 const getToken = () =>

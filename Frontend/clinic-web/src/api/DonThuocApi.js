@@ -1,9 +1,10 @@
+import { API_ORIGIN } from "./apiBase";
 // src/api/DonThuocApi.js
 import axios from "axios";
 import { http } from "./BacSiApi";
 
 const api = axios.create({
-  baseURL: "https://localhost:7007/api/DonThuoc",
+  baseURL: `${API_ORIGIN}/api/DonThuoc`,
   headers: { "Content-Type": "application/json" },
 });
 

@@ -1,6 +1,7 @@
+import { API_ORIGIN } from "./apiBase";
 import axios from "axios";
 
-const base = () => `${localStorage.getItem("tiuv_auth_api_base") || "https://localhost:7007"}/api/operations`;
+const base = () => `${localStorage.getItem("tiuv_auth_api_base") || API_ORIGIN}/api/operations`;
 const token = () => localStorage.getItem("access_token") || sessionStorage.getItem("access_token") || "";
 const config = () => ({ headers: { Authorization: `Bearer ${token()}` } });
 
@@ -22,5 +23,5 @@ export const OperationsApi = {
 };
 
 export const operationsHubUrl = () =>
-  `${localStorage.getItem("tiuv_auth_api_base") || "https://localhost:7007"}/hubs/operations`;
+  `${localStorage.getItem("tiuv_auth_api_base") || API_ORIGIN}/hubs/operations`;
 export const operationsToken = token;

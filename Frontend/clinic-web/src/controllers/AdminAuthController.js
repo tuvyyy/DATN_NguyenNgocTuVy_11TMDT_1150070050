@@ -1,9 +1,10 @@
+import { API_ORIGIN } from "../api/apiBase";
 import { operationsToken } from "../api/OperationsApi";
 import { toast } from "react-toastify";
 import AdminAuthApi from "../api/AdminAuthApi";
 import axios from "axios";
 
-const API_BASE = "https://localhost:7007/api";
+const API_BASE = `${API_ORIGIN}/api`;
 
 const AdminAuthController = {
   // =========================================================

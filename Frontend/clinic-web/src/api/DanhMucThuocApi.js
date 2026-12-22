@@ -1,9 +1,10 @@
+import { API_ORIGIN } from "./apiBase";
 import { operationsToken } from "./OperationsApi";
 // src/api/DanhMucThuocApi.js
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: "https://localhost:7007/api/DanhMucThuoc",
+  baseURL: `${API_ORIGIN}/api/DanhMucThuoc`,
   headers: { "Content-Type": "application/json" },
 });
 api.interceptors.request.use((config) => {

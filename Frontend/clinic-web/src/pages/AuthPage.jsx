@@ -1,3 +1,4 @@
+import { API_ORIGINS, IS_GUEST } from "../api/apiBase";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import axios from "axios";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -30,7 +31,7 @@ import { demoStepFromUrl, setDemoFlow } from "../utils/demoFlow";
 // =========================================================================
 // API Helpers & Global Configs
 // =========================================================================
-const AUTH_API_BASES = ["https://localhost:7007", "http://localhost:5006"];
+const AUTH_API_BASES = API_ORIGINS;
 
 const loginWithFallback = async (payload) => {
   let lastError;
@@ -131,7 +132,7 @@ const QUICK_LOGIN_ACCOUNTS = [
     icon: FlaskConical,
     badgeClass: "bg-[#eef1ff] text-[#4361c9]",
   },
-];
+].filter((account) => !IS_GUEST || account.id !== "admin");
 
 // Deterministic floating particles so typing never causes jitter
 const PARTICLES = [
@@ -335,17 +336,25 @@ function LoginForm({ onLoginSuccess, onSwitch }) {
             >
               Đăng nhập
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected="false"
-              onClick={onSwitch}
-              className="rounded-lg bg-transparent px-3.5 py-1.5 text-xs font-medium text-[#647e96] transition hover:text-[#134c82] cursor-pointer"
-            >
-              Đăng ký
-            </button>
+            {!IS_GUEST && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected="false"
+                onClick={onSwitch}
+                className="rounded-lg bg-transparent px-3.5 py-1.5 text-xs font-medium text-[#647e96] transition hover:text-[#134c82] cursor-pointer"
+              >
+                Đăng ký
+              </button>
+            )}
           </div>
         </div>
+
+        {IS_GUEST && (
+          <p className="mb-4 rounded-xl border border-[#cfe3f5] bg-[#f2f8fe] px-4 py-3 text-sm text-[#134c82]">
+            Bản trải nghiệm với dữ liệu mô phỏng. Bấm <b>Đăng nhập nhanh theo vai trò</b> bên dưới, chọn vai trò rồi bấm Đăng nhập.
+          </p>
+        )}
 
         <form onSubmit={handleLogin} className="space-y-4">
           <div>

@@ -1,3 +1,4 @@
+import { API_ORIGIN } from "./apiBase";
 // ============================================
 // 📁 src/api/DanhMucDichVuApi.js
 // ============================================
@@ -6,7 +7,7 @@ import { operationsToken } from "./OperationsApi";
 
 // ✅ Khởi tạo axios instance
 const api = axios.create({
-  baseURL: "https://localhost:7007/api/DanhMucDichVu",
+  baseURL: `${API_ORIGIN}/api/DanhMucDichVu`,
   withCredentials: false,
   headers: {
     "Content-Type": "application/json; charset=utf-8",

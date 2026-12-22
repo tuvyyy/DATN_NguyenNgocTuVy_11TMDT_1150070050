@@ -1,6 +1,7 @@
+import { API_ORIGINS } from "./apiBase";
 import axios from "axios";
 
-const API_BASES = ["https://localhost:7007", "http://localhost:5006"];
+const API_BASES = API_ORIGINS;
 
 const getToken = () => {
   try {

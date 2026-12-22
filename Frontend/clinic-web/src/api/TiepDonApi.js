@@ -1,7 +1,8 @@
+import { API_ORIGIN } from "./apiBase";
 import axios from "axios";
 import { deepNormalizeVietnamese, normalizeVietnameseText } from "../utils/textCodec";
 
-const API_BASE = "https://localhost:7007";
+const API_BASE = API_ORIGIN;
 
 const getTokenFromUserInfo = () => {
   const read = (storage) => {
@@ -214,7 +215,7 @@ export const getEncounterListV2 = async (query = {}) => {
       status: 0,
       error: timedOut
         ? "Danh sách tiếp đón tải quá lâu. Vui lòng thử lại."
-        : "Không kết nối được API tiếp đón qua HTTPS. Kiểm tra kết nối tới localhost:7007.",
+        : "Không kết nối được API tiếp đón. Vui lòng kiểm tra kết nối rồi thử lại.",
     };
   }
 };

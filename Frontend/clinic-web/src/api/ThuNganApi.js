@@ -1,6 +1,7 @@
+import { API_ORIGIN } from "./apiBase";
 import axios from "axios";
 
-const API_BASE = "https://localhost:7007/api/HoaDon";
+const API_BASE = `${API_ORIGIN}/api/HoaDon`;
 
 const getAuthToken = () => {
   const direct = localStorage.getItem("access_token") || localStorage.getItem("token") || localStorage.getItem("jwt");
@@ -81,7 +82,7 @@ export const getBillDetail = async (idOrCode) => {
 export const getVnpayPaymentUrl = async (maHoaDon) => {
   try {
     const res = await axios.post(
-      `https://localhost:7007/api/Vnpay/CreatePaymentUrl`,
+      `${API_ORIGIN}/api/Vnpay/CreatePaymentUrl`,
       null,
       {
         params: { maHd: maHoaDon },
@@ -99,7 +100,7 @@ export const getVnpayPaymentUrl = async (maHoaDon) => {
 export const cancelVnpayPending = async (maHoaDon) => {
   const token = getAuthToken();
   const res = await axios.patch(
-    `https://localhost:7007/api/Vnpay/CancelPending/${encodeURIComponent(maHoaDon)}`,
+    `${API_ORIGIN}/api/Vnpay/CancelPending/${encodeURIComponent(maHoaDon)}`,
     null,
     { headers: token ? { Authorization: `Bearer ${token}` } : {} }
   );

@@ -1,8 +1,9 @@
+import { API_ORIGIN } from "./apiBase";
 // src/api/AdminAuthApi.js
 import axios from "axios";
 import { operationsToken } from "./OperationsApi";
 
-const API_BASE = "https://localhost:7007/api";
+const API_BASE = `${API_ORIGIN}/api`;
 const adminApi = axios.create();
 adminApi.interceptors.request.use((config) => {
   const token = operationsToken();
