@@ -71,7 +71,7 @@ public class TiepDonController : ControllerBase
 
         if (!query.Date.HasValue && !query.FromDate.HasValue && !query.ToDate.HasValue)
         {
-            query.Date = DateTime.Today;
+            query.Date = ClinicClock.Today;
         }
 
         var baseQuery = BuildReceptionQuery(query, cancelledOnly: false);
@@ -125,7 +125,7 @@ public class TiepDonController : ControllerBase
         if (denied != null) return denied;
 
         var actorId = ResolveActorId(req.IdNguoiTao);
-        var now = DateTime.Now;
+        var now = ClinicClock.Now;
         var today = now.Date;
 
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable);
@@ -242,7 +242,7 @@ public class TiepDonController : ControllerBase
             x.QuocGia
         }).FirstOrDefaultAsync();
 
-        var today = DateTime.Today;
+        var today = ClinicClock.Today;
         object? todayRecord = null;
 
         if (found != null)
@@ -313,7 +313,7 @@ public class TiepDonController : ControllerBase
                 .FirstOrDefaultAsync(x => x.SoDienThoai == req.So_dien_thoai);
         }
 
-        var today = DateTime.Today;
+        var today = ClinicClock.Today;
 
         if (existing != null)
         {
@@ -445,8 +445,8 @@ public class TiepDonController : ControllerBase
             DiaChiHuyen = req.Dia_chi_huyen,
             DiaChiTinh = req.Dia_chi_tinh,
             QuocGia = req.Quoc_gia,
-            CreatedAt = DateTime.Now,
-            UpdatedAt = DateTime.Now
+            CreatedAt = ClinicClock.Now,
+            UpdatedAt = ClinicClock.Now
         };
 
         _db.BenhNhans.Add(entity);
@@ -474,7 +474,7 @@ public class TiepDonController : ControllerBase
             return BadRequest(new { message = "Dá»¯ liá»‡u khĂ´ng há»£p lá»‡" });
 
         var actorId = ResolveActorId(dto.IdNguoiTao);
-        var now = DateTime.Now;
+        var now = ClinicClock.Now;
         var today = now.Date;
 
         var latestPreviousRecord = await FindLatestUnfinishedPreviousRecordAsync(dto.IdBenhNhan, today);
@@ -794,8 +794,8 @@ public class TiepDonController : ControllerBase
         foreach (var lk in record.LanKhams.Where(x => x.TrangThai != "DA_HUY"))
         {
             lk.TrangThai = "DA_HUY";
-            lk.UpdatedAt = DateTime.Now;
-            lk.ThoiGianKetThuc ??= DateTime.Now;
+            lk.UpdatedAt = ClinicClock.Now;
+            lk.ThoiGianKetThuc ??= ClinicClock.Now;
             lk.GhiChu = AppendNote(lk.GhiChu, "Há»§y theo há»“ sÆ¡ tiáº¿p Ä‘Ă³n.");
         }
 
@@ -949,7 +949,7 @@ public class TiepDonController : ControllerBase
         var denied = await EnsurePermissionAsync("xem");
         if (denied != null) return denied;
 
-        var today = DateTime.Today;
+        var today = ClinicClock.Today;
 
         var totalToday = await _db.HoSoBenhAns
             .CountAsync(h => h.NgayTao.HasValue && h.NgayTao.Value.Date == today);
@@ -1001,10 +1001,10 @@ public class TiepDonController : ControllerBase
         var cancelledOnly = tab == "cancelled";
         if (tab is "today" && !listQuery.Date.HasValue && !listQuery.FromDate.HasValue && !listQuery.ToDate.HasValue)
         {
-            listQuery.Date = DateTime.Today;
+            listQuery.Date = ClinicClock.Today;
         }
 
-        var startedAt = DateTime.Now;
+        var startedAt = ClinicClock.Now;
         var exportQuery = BuildReceptionQuery(listQuery, cancelledOnly);
         exportQuery = ApplySorting(exportQuery, listQuery.SortBy, listQuery.SortDir);
 
@@ -1071,7 +1071,7 @@ public class TiepDonController : ControllerBase
         _db.BaoCaos.Add(report);
         await _db.SaveChangesAsync();
 
-        var fileName = $"tiuv_reception_{tab}_{DateTime.Now:yyyyMMdd_HHmmss}.csv";
+        var fileName = $"tiuv_reception_{tab}_{ClinicClock.Now:yyyyMMdd_HHmmss}.csv";
 
         _db.BaoCaoXuats.Add(new BaoCaoXuat
         {
@@ -1079,7 +1079,7 @@ public class TiepDonController : ControllerBase
             IdNguoiDung = actorId,
             DinhDang = "CSV",
             ThoiGianBatDau = startedAt,
-            ThoiGianKetThuc = DateTime.Now,
+            ThoiGianKetThuc = ClinicClock.Now,
             DuongDanFile = fileName
         });
         await _db.SaveChangesAsync();
@@ -1267,7 +1267,7 @@ public class TiepDonController : ControllerBase
 
     private static string GenerateBaoCaoCode()
     {
-        return $"TD{DateTime.Now:yyMMddHHmmss}{Random.Shared.Next(100, 1000)}";
+        return $"TD{ClinicClock.Now:yyMMddHHmmss}{Random.Shared.Next(100, 1000)}";
     }
 
     private static string AppendNote(string? source, string note)

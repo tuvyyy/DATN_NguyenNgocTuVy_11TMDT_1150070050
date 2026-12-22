@@ -126,7 +126,7 @@ namespace Clinic.Api.Controllers
             var idBacSi = lanKham.IdBacSi ?? GetCurrentUserId() ?? dto.IdBacSi;
 
             if(dto.IdBenhNhan>0 && dto.IdBenhNhan!=idBenhNhan)return BadRequest(new {message="Sai người bệnh."});
-            var invalid=await CheckForm(dto,DateTime.Now);
+            var invalid=await CheckForm(dto,ClinicClock.Now);
             if(invalid!=null)return invalid;
             // Double-check bệnh nhân có tồn tại trong bảng benh_nhan
             var benhNhanExists = await _db.BenhNhans
@@ -145,7 +145,7 @@ namespace Clinic.Api.Controllers
                     IdLanKham = lanKham.Id,
                     IdBenhNhan = idBenhNhan,
                     IdBacSi = idBacSi,
-                    NgayKe = DateTime.Now,
+                    NgayKe = ClinicClock.Now,
                     MaDonIn=FormRules.NewCode(HttpContext.RequestServices.GetRequiredService<IConfiguration>()["Clinic:FacilityCode"]),
                     NguoiDuaTre=dto.NguoiDuaTre, CanNangKe=dto.CanNangKe,
                     MaBaoHiem=dto.MaBaoHiem, LienHeKe=dto.LienHeKe,
@@ -561,7 +561,7 @@ namespace Clinic.Api.Controllers
             }
             else
             {
-                var day = (current.CreatedAt ?? DateTime.Today).Date;
+                var day = (current.CreatedAt ?? ClinicClock.Today).Date;
                 var nextDay = day.AddDays(1);
                 visitQuery = visitQuery.Where(x =>
                     x.IdBenhNhan == current.IdBenhNhan &&

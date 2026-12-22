@@ -225,7 +225,7 @@ namespace DACN.Controllers
             if (!dvkt.HoatDong)
                 return BadRequest("DVKT dang tam ngung su dung.");
 
-            var today = DateOnly.FromDateTime(DateTime.Now);
+            var today = DateOnly.FromDateTime(ClinicClock.Now);
             var giaHieuLuc = dvkt.DvktGia
                 .Where(g => g.TuNgay <= today && (g.DenNgay == null || g.DenNgay >= today))
                 .OrderByDescending(g => g.TuNgay)
@@ -265,7 +265,7 @@ namespace DACN.Controllers
                 SoLuong = dto.SoLuong,
                 GhiChu = dto.GhiChu,
                 TrangThai = DvktTrangThai.Pending,
-                CreatedAt = DateTime.Now
+                CreatedAt = ClinicClock.Now
             };
 
             _db.ChiDinhDvkts.Add(cd);
@@ -281,7 +281,7 @@ namespace DACN.Controllers
                     LoaiHoaDon = "DVKT",
                     HinhThucTt = "TIEN_MAT",
                     TrangThai = "CHUA_THANH_TOAN",
-                    NgayTao = DateTime.Now,
+                    NgayTao = ClinicClock.Now,
                     TongTienTruoc = 0,
                     TongTien = 0
                 };
@@ -372,7 +372,7 @@ namespace DACN.Controllers
 
             var currentOrders = await LoadClinicalOrders(_db.ChiDinhDvkts.Where(x => x.IdLanKham == idLanKham));
 
-            var start = DateTime.Today;
+            var start = ClinicClock.Today;
             var end = start.AddDays(1);
             var crossDoctor = await HasCrossDoctorEditPermission(idBacSi!.Value);
             var episodeOrders = await LoadClinicalOrders(_db.ChiDinhDvkts
@@ -416,7 +416,7 @@ namespace DACN.Controllers
                 return BadRequest("Chi dinh chua co ket qua de xac nhan da doc.");
 
             cd.BacSiDaDocKetQua = true;
-            cd.BacSiDocKetQuaLuc = DateTime.Now;
+            cd.BacSiDocKetQuaLuc = ClinicClock.Now;
             cd.IdBacSiDocKetQua = idBacSi ?? cd.IdLanKhamNavigation.IdBacSi;
 
             _db.DvktThucHienLogs.Add(new DvktThucHienLog
@@ -425,7 +425,7 @@ namespace DACN.Controllers
                 IdNguoiThucHien = cd.IdBacSiDocKetQua ?? 0,
                 Action = "bac_si_doc_ket_qua",
                 Note = "Bac si xac nhan da doc ket qua CLS/DVKT.",
-                CreatedAt = DateTime.Now
+                CreatedAt = ClinicClock.Now
             });
 
             await _db.SaveChangesAsync();
@@ -587,7 +587,7 @@ namespace DACN.Controllers
         [HttpGet("full")]
         public async Task<IActionResult> GetAllFull()
         {
-            var today = DateOnly.FromDateTime(DateTime.Now);
+            var today = DateOnly.FromDateTime(ClinicClock.Now);
 
             var services = await _db.Dvkts
                 .Include(d => d.DvktGia)
@@ -849,7 +849,7 @@ namespace DACN.Controllers
             if (!lanKham.IdBenhNhan.HasValue)
                 return null;
 
-            var start = DateTime.Today;
+            var start = ClinicClock.Today;
             var end = start.AddDays(1);
 
             return await _db.ChiDinhDvkts

@@ -16,6 +16,7 @@ import {
   fetchDonTheoLanKham,
 } from "../../controllers/BacSiController";
 
+import { IS_GUEST } from "../../api/apiBase";
 import { ensureOk, getChoKham, getPhongCuaNguoiDung } from "../../api/BacSiApi";
 import PatientList from "./components/PatientList";
 import ResultForm from "./components/ResultForm";
@@ -151,7 +152,9 @@ export default function BacSi() {
       // Khi trình diễn, lần vào đầu tiên mở đúng phòng của bệnh nhân vừa tiếp đón.
       const demoRoom = previous ? null : list.find((room) => room.idPhong === Number(readDemoVisit()?.idPhong));
       const match = demoRoom ?? list.find((room) => room.idPhong === preferred);
-      const next = match ?? list[0] ?? null;
+      // Bản khách có đủ mọi phòng: lần đầu mở phòng có sẵn ca mẫu.
+      const guestRoom = IS_GUEST ? list.find((room) => room.maPhong === "PK02") : null;
+      const next = match ?? guestRoom ?? list[0] ?? null;
       if (preferred && !match && next) {
         const from = previous?.maPhong || previous?.tenPhong || "#" + preferred;
         toast.info(`Phòng ${from} không còn trong phạm vi, đã chuyển sang ${next.maPhong || next.tenPhong}`);

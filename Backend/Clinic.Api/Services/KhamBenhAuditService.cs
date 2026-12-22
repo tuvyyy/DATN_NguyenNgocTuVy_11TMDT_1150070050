@@ -74,7 +74,7 @@ public class KhamBenhAuditService : IKhamBenhAuditService
             DuLieuSau = Serialize(duLieuSau),
             IpAddress = httpContext?.Connection.RemoteIpAddress?.ToString(),
             UserAgent = httpContext?.Request.Headers["User-Agent"].ToString(),
-            CreatedAt = DateTime.Now
+            CreatedAt = ClinicClock.Now
         });
 
         await _db.SaveChangesAsync();

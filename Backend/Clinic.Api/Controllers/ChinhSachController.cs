@@ -39,7 +39,7 @@ public sealed class ChinhSachController(DACNDbContext db) : ControllerBase
     [HttpGet("{ma}")]
     public async Task<IActionResult> Get(string? ma = null)
     {
-        var day = DateOnly.FromDateTime(DateTime.Today);
+        var day = DateOnly.FromDateTime(ClinicClock.Today);
         var ready = await policies.Ready();
         List<PolicyState> rows = ready ? await policies.Read(day) : [];
         if (ready && ClinicPolicy.Catalog.Any(d => !rows.Any(r => r.Ma == d.Ma))) return NeedsSchema();
@@ -79,7 +79,7 @@ public sealed class ChinhSachController(DACNDbContext db) : ControllerBase
         if (ma != "CS01") return Conflict(new { message = "Chính sách này luôn được áp dụng." });
         if (!await policies.Ready()) return NeedsSchema();
         await using var tx = await db.Database.BeginTransactionAsync();
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(ClinicClock.Today);
         var state = (await policies.Read(today, forUpdate: true)).SingleOrDefault();
         if (state == null) return NeedsSchema();
         if (input.PhienBan != state.PhienBan)

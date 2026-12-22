@@ -18,7 +18,7 @@ public class HoaDonService : IHoaDonService
         if (hoaDon == null) return false;
 
         hoaDon.TrangThai = "DA_THANH_TOAN";
-        hoaDon.NgayThanhToan = DateTime.Now;
+        hoaDon.NgayThanhToan = ClinicClock.Now;
 
         _db.SaveChanges();
         return true;

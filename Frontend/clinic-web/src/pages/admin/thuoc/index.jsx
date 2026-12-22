@@ -72,7 +72,8 @@ export default function ThuocPage() {
   };
 
   const handleToggleThuoc = async (item) => {
-    await toggleThuoc(item);
+    try { await toggleThuoc(item); }
+    catch (error) { toast.error(error?.response?.data?.message || "Không thể đổi trạng thái thuốc"); return; }
     toast.success(item.hoatDong ? "Đã vô hiệu hóa thuốc" : "Đã kích hoạt thuốc");
     if (selected?.id === item.id && item.hoatDong) setSelected(null);
     await refreshThuoc();
@@ -89,7 +90,8 @@ export default function ThuocPage() {
   };
 
   const handleToggleGia = async (item) => {
-    await toggleGia(item);
+    try { await toggleGia(item); }
+    catch (error) { toast.error(error?.response?.data?.message || "Không thể đổi trạng thái giá"); return; }
     toast.success(item.hoatDong ? "Đã vô hiệu giá" : "Đã kích hoạt giá");
     await refreshGia();
   };

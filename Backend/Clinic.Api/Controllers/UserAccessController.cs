@@ -1287,7 +1287,7 @@ namespace Clinic.Api.Controllers
                 Note = note,
                 BeforeData = SerializeAuditData(beforeData),
                 AfterData = SerializeAuditData(afterData),
-                CreatedAt = DateTime.Now
+                CreatedAt = ClinicClock.Now
             };
 
             _db.PermissionAuditLogs.Add(entry);

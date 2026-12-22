@@ -111,7 +111,7 @@ public partial class TiepDonV2Controller : ControllerBase
             return Ok(new { exists = false, patient = (object?)null, todayRecord = (object?)null });
         }
 
-        var today = DateTime.Today;
+        var today = ClinicClock.Today;
         var requestedArea = await FindAreaForLookupAsync(query);
         var todayEncounterRows = await _db.HoSoBenhAns
             .AsNoTracking()
@@ -307,7 +307,7 @@ public partial class TiepDonV2Controller : ControllerBase
         var cleanedFullName = Clean(req.Ho_ten);
         var cleanedGender = Clean(req.Gioi_tinh);
 
-        var now = DateTime.Now;
+        var now = ClinicClock.Now;
         var existing = await FindPatientByPriorityAsync(new PatientLookupRequest
         {
             CCCD = cleanedCccd,
@@ -427,7 +427,7 @@ public partial class TiepDonV2Controller : ControllerBase
             throw;
         }
 
-        var today = DateTime.Today;
+        var today = ClinicClock.Today;
         var todayRecordRaw = await _db.HoSoBenhAns
             .AsNoTracking()
             .Where(h => h.IdBenhNhan == existing.Id && h.NgayTao.HasValue && h.NgayTao.Value.Date == today)
@@ -553,7 +553,7 @@ public partial class TiepDonV2Controller : ControllerBase
             return NotFound(new { message = "KhÄ‚Â´ng tÄ‚Â¬m thĂ¡ÂºÂ¥y bĂ¡Â»â€¡nh nhÄ‚Â¢n." });
         }
 
-        var now = DateTime.Now;
+        var now = ClinicClock.Now;
         var today = now.Date;
         DatLich? matchedAppointment = null;
         var isLateAppointment = false;
@@ -1188,7 +1188,7 @@ public partial class TiepDonV2Controller : ControllerBase
             if (lkStatus is "DA_KHAM" or "DA_THANH_TOAN") continue;
 
             lk.TrangThai = "DA_HUY";
-            lk.UpdatedAt = DateTime.Now;
+            lk.UpdatedAt = ClinicClock.Now;
             lk.GhiChu = AppendNote(lk.GhiChu, $"Hủy tiếp đón: {reasonText}");
 
             foreach (var line in lk.LanKhamDichVus)
@@ -1454,7 +1454,7 @@ public partial class TiepDonV2Controller : ControllerBase
 
         if (!query.Date.HasValue && !query.FromDate.HasValue && !query.ToDate.HasValue)
         {
-            query.Date = DateTime.Today;
+            query.Date = ClinicClock.Today;
         }
 
         var rows = await BuildEncounterRowsAsync(query);
@@ -1484,7 +1484,7 @@ public partial class TiepDonV2Controller : ControllerBase
 
         if (!date.HasValue && !fromDate.HasValue && !toDate.HasValue)
         {
-            date = DateTime.Today;
+            date = ClinicClock.Today;
         }
 
         var query = _db.HoSoBenhAns.AsNoTracking().Where(h => h.NgayTao.HasValue);
@@ -1623,7 +1623,7 @@ public partial class TiepDonV2Controller : ControllerBase
             return NotFound(new { message = "Không tìm thấy hồ sơ tiếp đón." });
 
         var meta = DeserializeEncounterMeta(hoSo.GhiChu);
-        var encounterDate = hoSo.NgayTao?.Date ?? DateTime.Today;
+        var encounterDate = hoSo.NgayTao?.Date ?? ClinicClock.Today;
         var sameLaneIds = await _db.HoSoBenhAns
             .AsNoTracking()
             .Where(h => h.NgayTao.HasValue
@@ -1674,7 +1674,7 @@ public partial class TiepDonV2Controller : ControllerBase
         return Ok(new
         {
             type = "PHIEU_KHAM",
-            printedAt = DateTime.Now,
+            printedAt = ClinicClock.Now,
             encounter = new
             {
                 hoSo.Id,
@@ -1743,7 +1743,7 @@ public partial class TiepDonV2Controller : ControllerBase
         }
 
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray();
-        return File(bytes, "text/csv; charset=utf-8", $"tiuv-reception-{DateTime.Now:yyyyMMdd-HHmmss}.csv");
+        return File(bytes, "text/csv; charset=utf-8", $"tiuv-reception-{ClinicClock.Now:yyyyMMdd-HHmmss}.csv");
     }
 
     private async Task<List<object>> BuildEncounterRowsAsync(ReceptionListQueryDto query, long? encounterId = null)
@@ -1751,7 +1751,7 @@ public partial class TiepDonV2Controller : ControllerBase
         var tab = Clean(query.Tab)?.ToLowerInvariant() ?? "today";
         var anchorDate = query.Date?.Date
             ?? query.ToDate?.Date
-            ?? DateTime.Today;
+            ?? ClinicClock.Today;
 
         var q = _db.HoSoBenhAns
             .AsNoTracking()
@@ -2577,7 +2577,7 @@ public partial class TiepDonV2Controller : ControllerBase
         {
             errors["ngay_sinh"] = "Ngày sinh là bắt buộc.";
         }
-        else if (req.Ngay_sinh.Value.Date > DateTime.Today)
+        else if (req.Ngay_sinh.Value.Date > ClinicClock.Today)
         {
             errors["ngay_sinh"] = "Ngày sinh không được lớn hơn ngày hiện tại.";
         }
@@ -2630,7 +2630,7 @@ public partial class TiepDonV2Controller : ControllerBase
         if (req.Ngay_sinh.HasValue)
         {
             var dob = req.Ngay_sinh.Value.Date;
-            var today = DateTime.Today;
+            var today = ClinicClock.Today;
             var age = today.Year - dob.Year;
             if (dob > today.AddYears(-age)) age--;
 

@@ -1,4 +1,3 @@
-import { IS_GUEST } from "../api/apiBase";
 
 // Presentation flow: when a step is finished, offer the next role's sign-in with the account already filled.
 // Only active in a tab that signed in through the quick-login menu.
@@ -73,8 +72,6 @@ export function clearDemoStep() {
 
 export function readDemoStep() {
   const step = isActive() ? AFTER[sessionStorage.getItem(NEXT_KEY)] : null;
-  // Guests have no admin account, so their story ends when the visit is concluded.
-  if (IS_GUEST && step && DEMO_STEPS[step.next].account === "admin") return null;
   return step ? { ...step, id: sessionStorage.getItem(NEXT_KEY), label: DEMO_STEPS[step.next].label, url: `/login?buoc=${step.next}` } : null;
 }
 

@@ -305,7 +305,7 @@ public class HoSoTrangThaiService : IHoSoTrangThaiService
         }
 
         hoSo.TrangThai = to;
-        hoSo.UpdatedAt = DateTime.Now;
+        hoSo.UpdatedAt = ClinicClock.Now;
 
         _db.TiepDonTrangThaiLogs.Add(new TiepDonTrangThaiLog
         {
@@ -315,7 +315,7 @@ public class HoSoTrangThaiService : IHoSoTrangThaiService
             Action = string.IsNullOrWhiteSpace(action) ? "STATUS_UPDATE" : action.Trim().ToUpperInvariant(),
             Note = TextEncodingRepair.Repair(note),
             IdNguoiDung = actorUserId,
-            CreatedAt = DateTime.Now,
+            CreatedAt = ClinicClock.Now,
             Metadata = metadata == null ? null : JsonSerializer.Serialize(metadata)
         });
 

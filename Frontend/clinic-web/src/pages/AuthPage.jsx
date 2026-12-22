@@ -132,7 +132,7 @@ const QUICK_LOGIN_ACCOUNTS = [
     icon: FlaskConical,
     badgeClass: "bg-[#eef1ff] text-[#4361c9]",
   },
-].filter((account) => !IS_GUEST || account.id !== "admin");
+];
 
 // Deterministic floating particles so typing never causes jitter
 const PARTICLES = [

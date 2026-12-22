@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { IS_GUEST } from "../../../api/apiBase";
 import {
   Building2,
   CheckCircle2,
@@ -27,6 +28,8 @@ import {
   updateUserDataScope,
   updateUserRoles,
 } from "../../../api/AdminPermissionApi";
+
+const GUEST_BLOCKED = "Bản trải nghiệm không mở chức năng này.";
 
 const ACTIONS = [
   { key: "xem", label: "Xem" },
@@ -386,7 +389,7 @@ export default function AdminPermissionPage() {
     const response = await updateUserRoles(selectedUserId, userRoleDraft);
     if (!response) {
       setSaving(false);
-      showNotice("error", "Không thể lưu vai trò", "Hệ thống chưa cập nhật được vai trò của nhân viên. Vui lòng thử lại.");
+      showNotice("error", "Không thể lưu vai trò", IS_GUEST ? GUEST_BLOCKED : "Hệ thống chưa cập nhật được vai trò của nhân viên. Vui lòng thử lại.");
       return;
     }
 
@@ -410,7 +413,7 @@ export default function AdminPermissionPage() {
     const response = await updateUserDataScope(selectedUserId, roomScopeDraft);
     setSaving(false);
     if (!response) {
-      showNotice("error", "Không thể lưu phạm vi", "Hệ thống chưa cập nhật được phạm vi khoa/phòng. Vui lòng thử lại.");
+      showNotice("error", "Không thể lưu phạm vi", IS_GUEST ? GUEST_BLOCKED : "Hệ thống chưa cập nhật được phạm vi khoa/phòng. Vui lòng thử lại.");
       return;
     }
 
@@ -432,7 +435,7 @@ export default function AdminPermissionPage() {
     const response = await updateUserRoles(userId, nextRoles);
     if (!response) {
       setSaving(false);
-      showNotice("error", "Không thể thêm nhân viên", "Hệ thống chưa cập nhật được vai trò. Vui lòng thử lại.");
+      showNotice("error", "Không thể thêm nhân viên", IS_GUEST ? GUEST_BLOCKED : "Hệ thống chưa cập nhật được vai trò. Vui lòng thử lại.");
       return;
     }
 
@@ -485,7 +488,7 @@ export default function AdminPermissionPage() {
     const response = await updateRolePermissions(selectedRoleId, updates);
     setSaving(false);
     if (!response) {
-      showNotice("error", "Không thể lưu quyền", "Hệ thống chưa cập nhật được quyền của vai trò. Vui lòng thử lại.");
+      showNotice("error", "Không thể lưu quyền", IS_GUEST ? GUEST_BLOCKED : "Hệ thống chưa cập nhật được quyền của vai trò. Vui lòng thử lại.");
       return;
     }
     showNotice("success", "Đã lưu quyền", `Quyền của vai trò ${roleLabel(selectedRoleName)} đã được cập nhật.`);

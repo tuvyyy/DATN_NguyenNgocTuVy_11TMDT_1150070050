@@ -118,7 +118,7 @@ namespace DACN.Controllers
                 IdNguoiThucHien = ktvId,
                 Action = action,
                 Note = note,
-                CreatedAt = DateTime.Now
+                CreatedAt = ClinicClock.Now
             };
 
             _db.DvktThucHienLogs.Add(log);
@@ -192,12 +192,12 @@ namespace DACN.Controllers
                 join lk in _db.LanKhams on cd.IdLanKham equals lk.Id
                 join bn in _db.BenhNhans on lk.IdBenhNhan equals bn.Id
 
-                join dvp in _db.DvktPhongs.Where(x => x.IdPhongNavigation != null && x.IdPhongNavigation.HoatDong != false)
-                    on dv.Id equals dvp.IdDvkt into grp1
-                from dvp in grp1.DefaultIfEmpty()
-
-                join p in _db.PhongThucHiens on dvp.IdPhong equals p.Id into grp2
-                from p in grp2.DefaultIfEmpty()
+                // Một dịch vụ có thể gán nhiều phòng: chỉ lấy một, nếu không phiếu bị lặp dòng.
+                from p in _db.DvktPhongs
+                    .Where(x => x.IdDvkt == dv.Id && x.IdPhongNavigation != null && x.IdPhongNavigation.HoatDong != false)
+                    .OrderBy(x => x.IdPhong)
+                    .Select(x => x.IdPhongNavigation)
+                    .Take(1).DefaultIfEmpty()
 
                 join g in _db.DvktGia on dv.Id equals g.IdDvkt into grp3
                 from g in grp3
@@ -243,8 +243,8 @@ namespace DACN.Controllers
         public async Task<IActionResult> GetDone([FromQuery] DateTime? from, [FromQuery] DateTime? to)
         {
             var ktvId = GetKtvId();
-            var tuNgay = from ?? DateTime.Today.AddDays(-30);
-            var denNgay = to ?? DateTime.Today.AddDays(1);
+            var tuNgay = from ?? ClinicClock.Today.AddDays(-30);
+            var denNgay = to ?? ClinicClock.Today.AddDays(1);
 
             var data = await (
                 from cd in _db.ChiDinhDvkts
@@ -311,7 +311,7 @@ namespace DACN.Controllers
             var ktvId = GetKtvId();
 
             await using var transaction = await _db.Database.BeginTransactionAsync();
-            var receivedAt = DateTime.Now;
+            var receivedAt = ClinicClock.Now;
             var affected = await _db.ChiDinhDvkts
                 .Where(x => x.Id == id
                             && x.TrangThai == TRANG_THAI_PENDING
@@ -409,7 +409,7 @@ namespace DACN.Controllers
                     TrangThai = string.IsNullOrWhiteSpace(dto.KetQuaText) && string.IsNullOrWhiteSpace(dto.FileUrl)
                         ? KQ_STATUS_DRAFT
                         : KQ_STATUS_COMPLETED,
-                    ThoiGianThucHien = DateTime.Now
+                    ThoiGianThucHien = ClinicClock.Now
                 };
                 _db.DvktKetQuas.Add(kq);
             }
@@ -420,11 +420,11 @@ namespace DACN.Controllers
                 kq.TrangThai = string.IsNullOrWhiteSpace(dto.KetQuaText) && string.IsNullOrWhiteSpace(dto.FileUrl)
                     ? KQ_STATUS_DRAFT
                     : KQ_STATUS_COMPLETED;
-                kq.ThoiGianThucHien = DateTime.Now;
+                kq.ThoiGianThucHien = ClinicClock.Now;
             }
 
             kq.MauKetQua=kind;
-            kq.NhapLuc=DateTime.Now;
+            kq.NhapLuc=ClinicClock.Now;
             kq.NguoiNhapId=ktvId;
             if(kind=="CT"){
                 kq.LanChup=dto.LanChup; kq.BacSiDocId=dto.BacSiDocId;
@@ -681,7 +681,7 @@ namespace DACN.Controllers
             if(kind=="CT" && !CtReviewController.Ready(cd,kq))
                 return BadRequest(new {message="Thiếu chỉ định, lần chụp, mô tả, kết luận, lời dặn hoặc bác sĩ đọc CT."});
             kq.TrangThai = KQ_STATUS_APPROVED;
-            kq.ThoiGianThucHien = DateTime.Now;
+            kq.ThoiGianThucHien = ClinicClock.Now;
 
             await _db.SaveChangesAsync();
             await AddLog(id, "duyet_ket_qua", "Duyệt và khóa kết quả cận lâm sàng");
@@ -769,7 +769,7 @@ namespace DACN.Controllers
             kq.TrangThai = KQ_STATUS_SENT;
 
             cd.TrangThai = TRANG_THAI_SENT;
-            cd.HoanThanhLuc = DateTime.Now;
+            cd.HoanThanhLuc = ClinicClock.Now;
             cd.BacSiDaDocKetQua = false;
             cd.BacSiDocKetQuaLuc = null;
             cd.IdBacSiDocKetQua = null;
@@ -855,7 +855,7 @@ namespace DACN.Controllers
                 kq.TrangThai = KQ_STATUS_COMPLETED;
 
             cd.TrangThai = TRANG_THAI_DONE;
-            cd.HoanThanhLuc = DateTime.Now;
+            cd.HoanThanhLuc = ClinicClock.Now;
 
             await _db.SaveChangesAsync();
             await AddLog(id, "hoan_thanh", "Hoàn thành DVKT");

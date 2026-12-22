@@ -70,7 +70,7 @@ namespace Clinic.Api.Controllers
                 return BadRequest(new { message = "Hóa đơn không có số tiền hợp lệ để thanh toán." });
 
             var ip = NetworkHelper.GetIpAddress(HttpContext);
-            var paymentId = DateTime.Now.Ticks;
+            var paymentId = ClinicClock.Now.Ticks;
 
             var request = new PaymentRequest
             {

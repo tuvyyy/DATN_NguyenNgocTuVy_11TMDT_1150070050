@@ -56,7 +56,7 @@ public sealed class CtReviewController(DACNDbContext db, IConfiguration config) 
         if(!Ready(cd,q) || FormRules.Template(cd.IdDvktNavigation)!="CT" || dto.NhapLuc!=q.NhapLuc)
             return Conflict(new{message="Hồ sơ chưa đủ hoặc nội dung đã thay đổi. Hãy tải lại."});
         if(!await DACN.Controllers.ThucHienDVKTController.Paid(db,id))return StatusCode(402);
-        q.XacNhanLuc=DateTime.Now;
+        q.XacNhanLuc=ClinicClock.Now;
         try { await db.SaveChangesAsync(); }
         catch(DbUpdateConcurrencyException){return Conflict();}
         return Ok(new {q.XacNhanLuc});

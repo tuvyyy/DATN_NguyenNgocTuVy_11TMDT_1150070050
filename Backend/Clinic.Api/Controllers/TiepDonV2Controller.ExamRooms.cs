@@ -128,7 +128,7 @@ public partial class TiepDonV2Controller
         if (oldOrders.Any(x => x.TrangThai != "NHAP"))
             return Conflict(new { message = "Hồ sơ đã có phiếu dịch vụ. Vui lòng xử lý phiếu hiện có trước khi chuyển phòng." });
 
-        var now = DateTime.Now;
+        var now = ClinicClock.Now;
         foreach (var draft in oldOrders)
             draft.TrangThai = "HUY";
 

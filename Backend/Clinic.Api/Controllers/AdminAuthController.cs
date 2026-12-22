@@ -92,7 +92,7 @@ namespace Clinic.Api.Controllers
 
             var salt = Guid.NewGuid().ToString("N");
             var hashedPassword = HashPassword(dto.MatKhau, salt);
-            var maNv = "NV" + DateTime.Now.ToString("yyyyMMddHHmmss");
+            var maNv = "NV" + ClinicClock.Now.ToString("yyyyMMddHHmmss");
 
             var user = new NguoiDung
             {
@@ -106,8 +106,8 @@ namespace Clinic.Api.Controllers
                 Email = dto.Email,
                 SoDienThoai = dto.SoDienThoai,
                 HoatDong = true,
-                CreatedAt = DateTime.Now,
-                UpdatedAt = DateTime.Now
+                CreatedAt = ClinicClock.Now,
+                UpdatedAt = ClinicClock.Now
             };
 
             _db.NguoiDungs.Add(user);
@@ -162,7 +162,7 @@ namespace Clinic.Api.Controllers
             if (!string.IsNullOrWhiteSpace(dto.ChucDanh)) user.ChucDanh = dto.ChucDanh;
             if (!string.IsNullOrWhiteSpace(dto.KhoaPhong)) user.KhoaPhong = dto.KhoaPhong;
             if (dto.HoatDong.HasValue) user.HoatDong = dto.HoatDong.Value;
-            user.UpdatedAt = DateTime.Now;
+            user.UpdatedAt = ClinicClock.Now;
 
             await _db.SaveChangesAsync();
             return Ok(new { message = "Cập nhật người dùng thành công." });
@@ -180,7 +180,7 @@ namespace Clinic.Api.Controllers
                 return NotFound(new { message = "Không tìm thấy người dùng." });
 
             user.HoatDong = !dto.Khoa;
-            user.UpdatedAt = DateTime.Now;
+            user.UpdatedAt = ClinicClock.Now;
             await _db.SaveChangesAsync();
 
             return Ok(new { message = dto.Khoa ? "Đã khoá tài khoản." : "Đã mở khoá tài khoản." });

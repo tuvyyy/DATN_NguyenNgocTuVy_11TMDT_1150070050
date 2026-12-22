@@ -561,7 +561,8 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseHttpsRedirection();
+// The guest copy runs behind a tunnel or a host that already decides between http and https.
+if (!app.Configuration.GetValue<bool>("GuestMode")) app.UseHttpsRedirection();
 app.UseStaticFiles(new StaticFileOptions { FileProvider = new ClinicalResultFiles(app.Environment.WebRootFileProvider) });
 
 app.UseGuestMode();

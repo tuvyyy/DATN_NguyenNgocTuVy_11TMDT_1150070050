@@ -357,7 +357,7 @@ namespace Clinic.Api.Controllers
                 Salt = hs.salt,
                 Email = dto.Email,
                 SoDienThoai = dto.SoDienThoai,
-                MaNv = "NV" + DateTime.Now.Ticks,
+                MaNv = "NV" + ClinicClock.Now.Ticks,
                 HoatDong = true
             };
 

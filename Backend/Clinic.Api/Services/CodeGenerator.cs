@@ -32,7 +32,7 @@ namespace Clinic.Api.Services
             if (string.IsNullOrWhiteSpace(prefix))
                 prefix = "XX";
 
-            string today = DateTime.Now.ToString("yyyyMMdd");
+            string today = ClinicClock.Now.ToString("yyyyMMdd");
             string prefixToday = $"{prefix}-{today}";
 
             IQueryable<string> query;

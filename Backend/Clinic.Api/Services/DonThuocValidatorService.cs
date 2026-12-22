@@ -154,7 +154,7 @@ namespace Clinic.Api.Services
                 }
 
                 if (t.HanSuDung != null &&
-                    t.HanSuDung < DateOnly.FromDateTime(DateTime.Today))
+                    t.HanSuDung < DateOnly.FromDateTime(ClinicClock.Today))
                 {
                     errors.Add($"❌ Thuốc {t.Ten} đã hết hạn dùng");
                 }

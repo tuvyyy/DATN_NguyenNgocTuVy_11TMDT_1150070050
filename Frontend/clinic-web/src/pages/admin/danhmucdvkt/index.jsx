@@ -54,7 +54,7 @@ export default function DanhMucDVKTPage() {
       await toggleDVKT(item.id);
       alertSuccess(item.hoatDong ? "Đã khóa DVKT" : "Đã mở khóa DVKT");
       await fetchDVKT();
-    } catch { alertError("Không thể cập nhật trạng thái DVKT"); }
+    } catch (error) { alertError(error?.response?.data?.message || "Không thể cập nhật trạng thái DVKT"); }
   };
 
   const submitDVKT = async (values) => {
@@ -63,7 +63,7 @@ export default function DanhMucDVKTPage() {
       else { await createDVKT(values); alertSuccess("Thêm DVKT thành công"); }
       setOpenDVKTModal(false);
       await fetchDVKT();
-    } catch { alertError("Không thể lưu DVKT"); }
+    } catch (error) { alertError(error?.response?.data?.message || "Không thể lưu DVKT"); }
   };
 
   const submitGia = async (values) => {
@@ -77,7 +77,7 @@ export default function DanhMucDVKTPage() {
       }
       setOpenGiaModal(false);
       await fetchGia(selected.id);
-    } catch { alertError("Không thể lưu giá DVKT"); }
+    } catch (error) { alertError(error?.response?.data?.message || "Không thể lưu giá DVKT"); }
   };
 
   return (

@@ -18,7 +18,7 @@ public partial class TiepDonV2Controller
         if (denied != null) return denied;
 
         const int pageSize = 20;
-        var today = DateOnly.FromDateTime(DateTime.Today);
+        var today = DateOnly.FromDateTime(ClinicClock.Today);
         var selectedDate = date ?? today;
         var query = _db.DatLiches.AsNoTracking().Where(appointment => appointment.Ngay == selectedDate);
         var total = await query.CountAsync();
@@ -51,7 +51,7 @@ public partial class TiepDonV2Controller
 
         return Ok(new
         {
-            appointment = ToAppointmentRow(appointment, DateOnly.FromDateTime(DateTime.Today)),
+            appointment = ToAppointmentRow(appointment, DateOnly.FromDateTime(ClinicClock.Today)),
             patient = appointment.IdBenhNhanNavigation == null ? null : ToPatientDto(appointment.IdBenhNhanNavigation)
         });
     }
@@ -65,7 +65,7 @@ public partial class TiepDonV2Controller
         var actorId = GetCurrentUserId();
         if (actorId is null or <= 0) return Unauthorized();
 
-        var now = DateTime.Now;
+        var now = ClinicClock.Now;
         var today = DateOnly.FromDateTime(now);
         var start = request.GioBatDau;
         if (request.Ngay == default || !start.HasValue)

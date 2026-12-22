@@ -242,7 +242,7 @@ namespace Clinic.Api.Controllers
 
             if (activeOnly)
             {
-                var d = DateOnly.FromDateTime(atDate?.Date ?? DateTime.Today);
+                var d = DateOnly.FromDateTime(atDate?.Date ?? ClinicClock.Today);
                 q = q.Where(x =>
                     x.HoatDong == true &&
                     x.NgayApDung <= d &&

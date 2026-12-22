@@ -329,7 +329,7 @@ public class ServiceRegistrationV2Controller : ControllerBase
             return BadRequest(new { message = "Đổi phòng phải nhập lý do." });
 
         var actorId = GetCurrentUserId();
-        var now = DateTime.Now;
+        var now = ClinicClock.Now;
 
         var encounter = await _db.HoSoBenhAns
             .Include(h => h.IdKhuTiepDonNavigation)

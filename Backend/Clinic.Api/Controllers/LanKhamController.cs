@@ -312,7 +312,7 @@ namespace Clinic.Api.Controllers
         [Authorize]
         public async Task<IActionResult> GetHomNay([FromQuery] long idBacSi, [FromQuery] int idPhong)
         {
-            var today = DateTime.Today;
+            var today = ClinicClock.Today;
 
             var actorId = GetCurrentUserId() ?? idBacSi;
             if (!await HasKhamBenhPermissionAsync(actorId, "xem"))
@@ -391,8 +391,8 @@ namespace Clinic.Api.Controllers
             if (string.IsNullOrWhiteSpace(status) || status == TrangThai.ChoKham || status == TrangThai.DaThanhToan)
             {
                 kham.TrangThai = TrangThai.DangKham;
-                kham.ThoiGianBatDau ??= DateTime.Now;
-                kham.UpdatedAt = DateTime.Now;
+                kham.ThoiGianBatDau ??= ClinicClock.Now;
+                kham.UpdatedAt = ClinicClock.Now;
             }
             else if (status != TrangThai.DangKham)
             {
@@ -568,9 +568,9 @@ namespace Clinic.Api.Controllers
             if(signedFollowUp || conclusionPaper.DaKy){
                 if(kham.IdBacSi.HasValue && kham.IdBacSi!=GetCurrentUserId())return Forbid();
                 conclusionPaper.BacSiKy=await _db.NguoiDungs.Where(x=>x.Id==GetCurrentUserId()).Select(x=>x.HoTen).FirstOrDefaultAsync();
-                conclusionPaper.SignedAt=DateTime.Now;
+                conclusionPaper.SignedAt=ClinicClock.Now;
             }
-            if (signedFollowUp && followUpDate.Date < DateTime.Today)
+            if (signedFollowUp && followUpDate.Date < ClinicClock.Today)
             {
                 return BadRequest(new
                 {
@@ -699,9 +699,9 @@ namespace Clinic.Api.Controllers
             kham.IdBenh = isNoExamTreatment ? null : dto.IdBenh;
             kham.BenhKemTheo = isNoExamTreatment ? null : dto.BenhKemTheo;
             kham.GhiChu = dto.GhiChu;
-            kham.ThoiGianKetThuc = DateTime.Now;
+            kham.ThoiGianKetThuc = ClinicClock.Now;
             kham.TrangThai = TrangThai.DaKham;
-            kham.UpdatedAt = DateTime.Now;
+            kham.UpdatedAt = ClinicClock.Now;
             kham.IdBacSi ??= GetCurrentUserId();
 
             if (isNoExamTreatment)
@@ -711,7 +711,7 @@ namespace Clinic.Api.Controllers
 
             if (signedFollowUp)
             {
-                var now = DateTime.Now;
+                var now = ClinicClock.Now;
                 var existingFollowUp = await _db.GiayHenKhamLais
                     .Where(x => x.IdLanKham == id)
                     .OrderByDescending(x => x.CreatedAt)
@@ -770,7 +770,7 @@ namespace Clinic.Api.Controllers
                     IdLanKham = id,
                     IdBenh = extraDiseaseIds[i],
                     ThuTu = i + 1,
-                    CreatedAt = DateTime.Now
+                    CreatedAt = ClinicClock.Now
                 });
             }
 
@@ -886,7 +886,7 @@ namespace Clinic.Api.Controllers
             var bn = kham.IdBenhNhanNavigation;
             var hs = kham.IdHoSoNavigation;
             var phong = kham.IdPhongNavigation;
-            var printedAt = DateTime.Now;
+            var printedAt = ClinicClock.Now;
             var title = ConclusionPaperTitle(paperType);
             static string SafePdf(string? value, string fallback = "---")
                 => string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
@@ -1307,7 +1307,7 @@ namespace Clinic.Api.Controllers
             var phong = kham.IdPhongNavigation;
             var hoSo = kham.IdHoSoNavigation;
             var bacSi = kham.IdBacSiNavigation;
-            var printedAt = DateTime.Now;
+            var printedAt = ClinicClock.Now;
             var orderedAt = orders.Min(x => x.CreatedAt) ?? printedAt;
             var serviceDate = DateOnly.FromDateTime(orderedAt);
             var today = DateOnly.FromDateTime(printedAt);
@@ -1620,7 +1620,7 @@ namespace Clinic.Api.Controllers
             var actorId = GetCurrentUserId();
             kham.IdBacSi = actorId ?? kham.IdBacSi;
             kham.TrangThai = TrangThai.DangKham;
-            kham.UpdatedAt = DateTime.Now;
+            kham.UpdatedAt = ClinicClock.Now;
 
             if (kham.IdHoSoNavigation != null)
             {
@@ -1641,7 +1641,7 @@ namespace Clinic.Api.Controllers
                         return BadRequest(new { success = false, message = transition.ErrorMessage });
 
                     kham.IdHoSoNavigation.TrangThai = HoSoTrangThaiService.DangKham;
-                    kham.IdHoSoNavigation.UpdatedAt = DateTime.Now;
+                    kham.IdHoSoNavigation.UpdatedAt = ClinicClock.Now;
                     _db.TiepDonTrangThaiLogs.Add(new TiepDonTrangThaiLog
                     {
                         IdHoSo = kham.IdHoSoNavigation.Id,
@@ -1652,7 +1652,7 @@ namespace Clinic.Api.Controllers
                             ? $"Mo lai ho so da dong sau thanh toan de chinh sua ket luan. Ly do: {reason}"
                             : $"Mo lai ho so da dong de chinh sua ket qua kham. Ly do: {reason}",
                         IdNguoiDung = actorId,
-                        CreatedAt = DateTime.Now
+                        CreatedAt = ClinicClock.Now
                     });
                 }
             }
@@ -1676,7 +1676,7 @@ namespace Clinic.Api.Controllers
                     idLanKham = kham.Id,
                     trangThai = kham.TrangThai,
                     lyDo = reason,
-                    openedAt = DateTime.Now
+                    openedAt = ClinicClock.Now
                 }
             });
         }
@@ -1756,7 +1756,7 @@ namespace Clinic.Api.Controllers
 
             kham.TrangThai = TrangThai.Huy;
             kham.GhiChu = $"[Huy] {reason ?? "Khong ro ly do"}";
-            kham.UpdatedAt = DateTime.Now;
+            kham.UpdatedAt = ClinicClock.Now;
             await CancelPendingClinicalOrders(id);
 
             var remainingRooms = await CountRemainingActiveRooms(id, kham.IdHoSo);
@@ -2138,7 +2138,7 @@ namespace Clinic.Api.Controllers
 
         private static DateTime NormalizeClientDateTime(DateTime value)
         {
-            return value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;
+            return value.Kind == DateTimeKind.Utc ? ClinicClock.FromUtc(value) : value;
         }
 
         private static string FoldText(string? value)
@@ -2177,7 +2177,7 @@ namespace Clinic.Api.Controllers
             DateTime? followUpDate,
             bool signedFollowUp)
         {
-            var now = DateTime.Now;
+            var now = ClinicClock.Now;
             var existing = await _db.GiayKetLuanKhams
                 .Where(x => x.IdLanKham == idLanKham && x.LoaiGiay == paperType)
                 .OrderByDescending(x => x.UpdatedAt ?? x.CreatedAt)
@@ -2321,7 +2321,7 @@ namespace Clinic.Api.Controllers
                     errors.Add("Hen kham bat buoc nhap qua trinh benh ly.");
                 if (!paper.NgayHen.HasValue)
                     errors.Add("Hen kham bat buoc chon ngay hen.");
-                else if (paper.NgayHen.Value.Date < DateTime.Today)
+                else if (paper.NgayHen.Value.Date < ClinicClock.Today)
                     errors.Add("Ngay hen kham lai khong duoc nam trong qua khu.");
                 if (string.IsNullOrWhiteSpace(paper.BenhKemTheo))
                     errors.Add("Hen kham bat buoc co chan doan.");

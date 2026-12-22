@@ -45,7 +45,7 @@ public class CorporateBookingController : ControllerBase
             .OrderBy(p => p.Id)
             .ToListAsync();
 
-        var priceDate = DateOnly.FromDateTime(DateTime.Today);
+        var priceDate = DateOnly.FromDateTime(ClinicClock.Today);
         var dichVuList = await _db.DichVus.AsNoTracking()
             .Where(d => d.HoatDong == true)
             .OrderBy(d => d.Ten)
@@ -100,7 +100,7 @@ public class CorporateBookingController : ControllerBase
             return BadRequest(new { message = "Gói khám cần có ít nhất 1 dịch vụ khám hoặc CLS." });
 
         var maGoi = string.IsNullOrWhiteSpace(request.MaGoi)
-            ? $"GOI_DN_{DateTime.Now:yyyyMMddHHmmss}"
+            ? $"GOI_DN_{ClinicClock.Now:yyyyMMddHHmmss}"
             : request.MaGoi.Trim().ToUpperInvariant();
 
         if (await _db.GoiKhamDoans.AnyAsync(p => p.MaGoi == maGoi))
@@ -112,10 +112,10 @@ public class CorporateBookingController : ControllerBase
             TenGoi = tenGoi,
             MoTa = string.IsNullOrWhiteSpace(request.MoTa) ? null : request.MoTa.Trim(),
             HoatDong = true,
-            CreatedAt = DateTime.Now
+            CreatedAt = ClinicClock.Now
         };
 
-        var priceDate = DateOnly.FromDateTime(DateTime.Today);
+        var priceDate = DateOnly.FromDateTime(ClinicClock.Today);
         decimal computedTotal = 0m;
         foreach (var item in items)
         {
@@ -191,7 +191,7 @@ public class CorporateBookingController : ControllerBase
         if (package == null) return NotFound(new { message = "Không tìm thấy gói khám." });
 
         package.HoatDong = false;
-        package.UpdatedAt = DateTime.Now;
+        package.UpdatedAt = ClinicClock.Now;
         await _db.SaveChangesAsync();
         return Ok(new { message = "Đã ẩn gói khám doanh nghiệp." });
     }
@@ -264,7 +264,7 @@ public class CorporateBookingController : ControllerBase
         if (string.IsNullOrWhiteSpace(tenCongTy))
             return BadRequest(new { message = "Vui lòng nhập tên công ty / doanh nghiệp." });
 
-        var ngayKham = request.NgayKham ?? DateOnly.FromDateTime(DateTime.Today);
+        var ngayKham = request.NgayKham ?? DateOnly.FromDateTime(ClinicClock.Today);
         var gioBatDau = TimeOnly.TryParse(request.GioBatDau, out var parsedTime) ? parsedTime : new TimeOnly(7, 30);
         var slotSize = Math.Clamp(request.SoNguoiMoiKhung ?? 20, 1, 200);
         var slotMinutes = Math.Clamp(request.ThoiLuongKhungPhut ?? 60, 15, 240);
@@ -279,7 +279,7 @@ public class CorporateBookingController : ControllerBase
                 .FirstOrDefaultAsync();
         }
 
-        var maDoan = $"DN-{DateTime.Now:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+        var maDoan = $"DN-{ClinicClock.Now:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
 
         var group = new DoanKham
         {
@@ -297,7 +297,7 @@ public class CorporateBookingController : ControllerBase
             TrangThai = GroupOpen,
             GhiChu = TrimOrNull(request.GhiChu),
             IdNguoiTao = actorId,
-            CreatedAt = DateTime.Now
+            CreatedAt = ClinicClock.Now
         };
 
         _db.DoanKhams.Add(group);
@@ -441,7 +441,7 @@ public class CorporateBookingController : ControllerBase
         int newPatientCount = 0;
         int skippedDuplicateCount = 0;
         var errors = new List<string>();
-        var now = DateTime.Now;
+        var now = ClinicClock.Now;
 
         for (int i = 0; i < rows.Count; i++)
         {
@@ -625,7 +625,7 @@ public class CorporateBookingController : ControllerBase
             .OrderBy(r => r.Id)
             .ToListAsync();
 
-        var todayStart = DateTime.Today;
+        var todayStart = ClinicClock.Today;
         var todayEnd = todayStart.AddDays(1);
         var ids = targets.Where(t => t.IdBenhNhanNavigation != null).Select(t => t.IdBenhNhanNavigation!.Id).ToArray();
         if (ids.Distinct().Count() != ids.Length)
@@ -661,7 +661,7 @@ public class CorporateBookingController : ControllerBase
             ? null
             : await _db.QuayTiepDons.AsNoTracking().Where(q => q.IdKhuTiepDon == defaultArea.Id && q.HoatDong == true).OrderBy(q => q.ThuTu).FirstOrDefaultAsync();
 
-        var now = DateTime.Now;
+        var now = ClinicClock.Now;
         var results = new List<object>();
 
         foreach (var booking in targets)
@@ -897,7 +897,7 @@ public class CorporateBookingController : ControllerBase
         if (checkedInBookings.Count == 0)
             return BadRequest(new { message = "Chưa có nhân viên nào check-in để quyết toán." });
 
-        var now = DateTime.Now;
+        var now = ClinicClock.Now;
         var discount = Math.Max(0m, request.GiamGia ?? 0m);
         decimal subtotal = 0m;
 

@@ -695,7 +695,7 @@ namespace Clinic.Api.Controllers
             if (hoaDonKham.TrangThai != "DA_THANH_TOAN")
                 return BadRequest("Chưa thanh toán tiền khám, không thể tạo hóa đơn CLS.");
 
-            var now = DateTime.Now;
+            var now = ClinicClock.Now;
             var maHd = _code.GenMa("HDCLS");
 
             var hd = new HoaDon
@@ -846,7 +846,7 @@ namespace Clinic.Api.Controllers
                 LoaiHoaDon = "THUOC",
                 HinhThucTt = "TIEN_MAT",
                 TrangThai = "CHUA_THANH_TOAN",
-                NgayTao = DateTime.Now,
+                NgayTao = ClinicClock.Now,
                 TongTienTruoc = tong,
                 TongTien = tong,
                 GhiChu = "Thanh toán thuốc"

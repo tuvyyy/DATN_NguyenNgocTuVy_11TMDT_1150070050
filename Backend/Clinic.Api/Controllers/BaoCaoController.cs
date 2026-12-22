@@ -36,8 +36,8 @@ public partial class BaoCaoController : ControllerBase
         return Ok(new
         {
             reports,
-            defaultFrom = DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd"),
-            defaultTo = DateTime.Today.ToString("yyyy-MM-dd")
+            defaultFrom = ClinicClock.Today.AddDays(-30).ToString("yyyy-MM-dd"),
+            defaultTo = ClinicClock.Today.ToString("yyyy-MM-dd")
         });
     }
 
@@ -415,8 +415,8 @@ public partial class BaoCaoController : ControllerBase
 
     private static DateRange NormalizeRange(DateTime? fromDate, DateTime? toDate)
     {
-        var from = (fromDate ?? DateTime.Today.AddDays(-30)).Date;
-        var to = (toDate ?? DateTime.Today).Date;
+        var from = (fromDate ?? ClinicClock.Today.AddDays(-30)).Date;
+        var to = (toDate ?? ClinicClock.Today).Date;
         if (to < from) (from, to) = (to, from);
         return new DateRange(from, to, to.AddDays(1));
     }

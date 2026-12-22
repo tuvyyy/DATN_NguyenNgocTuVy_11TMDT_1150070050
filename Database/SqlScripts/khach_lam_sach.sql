@@ -35,8 +35,15 @@ UPDATE dbo.ho_so_benh_an SET trang_thai='DA_HUY' WHERE trang_thai NOT IN ('DA_DO
 UPDATE dbo.chi_dinh_dvkt SET trang_thai='canceled' WHERE trang_thai IN ('pending','processing','done');
 UPDATE dbo.hoa_don SET trang_thai='HUY' WHERE trang_thai NOT IN ('DA_THANH_TOAN','HUY');
 
--- Bác sĩ mẫu vào thẳng phòng Ngoại thần kinh, nơi có ca A và B.
-DELETE FROM dbo.bac_si_phong WHERE id_bac_si=5 AND id_phong<>2;
 IF NOT EXISTS(SELECT 1 FROM dbo.bac_si_phong WHERE id_bac_si=5 AND id_phong=2) THROW 52002,'Doctor room missing',1;
+
+-- Máy chủ thuê có thể đặt ở nước khác: giờ mặc định của database vẫn phải là giờ Việt Nam.
+DECLARE @sql nvarchar(max)=N'';
+SELECT @sql+=N'ALTER TABLE dbo.'+QUOTENAME(OBJECT_NAME(parent_object_id))+N' DROP CONSTRAINT '+QUOTENAME(name)
+    +N';ALTER TABLE dbo.'+QUOTENAME(OBJECT_NAME(parent_object_id))+N' ADD CONSTRAINT '+QUOTENAME(name)+N' DEFAULT '
+    +REPLACE(definition,'getdate()','CONVERT([datetime],sysdatetimeoffset() AT TIME ZONE ''SE Asia Standard Time'')')
+    +N' FOR '+QUOTENAME(COL_NAME(parent_object_id,parent_column_id))+N';'
+FROM sys.default_constraints WHERE definition LIKE '%getdate()%';
+EXEC sys.sp_executesql @sql;
 COMMIT;
 GO

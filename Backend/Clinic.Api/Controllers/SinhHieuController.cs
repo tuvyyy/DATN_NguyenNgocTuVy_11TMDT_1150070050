@@ -80,7 +80,7 @@ namespace DACN.Controllers
                 SpO2 = dto.SpO2,
                 CanNang = dto.CanNang,
                 ChieuCao = dto.ChieuCao,
-                ThoiGianDo = DateTime.Now
+                ThoiGianDo = ClinicClock.Now
             };
 
             await using var tx = await _db.Database.BeginTransactionAsync();

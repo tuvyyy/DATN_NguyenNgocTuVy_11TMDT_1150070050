@@ -4,8 +4,14 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- One clinic, a few users: the server GC only wastes memory. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
     <DefaultItemExcludes>$(DefaultItemExcludes);bin_temp*/**;bin_temp*/**/*</DefaultItemExcludes>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Clinic.Api.ClinicClock" Alias="ClinicClock" />
+  </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="../../Database/SqlScripts/2026-12-19_chinh_sach.sql" LogicalName="Clinic.PolicySchema.sql" />

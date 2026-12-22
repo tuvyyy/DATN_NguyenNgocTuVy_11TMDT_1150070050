@@ -56,7 +56,7 @@ async fetchUsers(setData, setLoading) {
       if (refresh) refresh();
     } catch (err) {
       console.error("❌ Không thể thêm người dùng:", err);
-      toast.error("❌ Không thể thêm người dùng!");
+      toast.error(err?.response?.data?.message || "❌ Không thể thêm người dùng!");
     }
   },
 
@@ -79,7 +79,7 @@ async fetchUsers(setData, setLoading) {
       if (refresh) refresh();
     } catch (err) {
       console.error("❌ Lỗi khi cập nhật người dùng:", err);
-      toast.error("❌ Lỗi khi cập nhật thông tin!");
+      toast.error(err?.response?.data?.message || "❌ Lỗi khi cập nhật thông tin!");
     }
   },
 
@@ -91,7 +91,7 @@ async fetchUsers(setData, setLoading) {
       if (refresh) refresh();
     } catch (err) {
       console.error("❌ Không thể vô hiệu hóa tài khoản:", err);
-      toast.error("❌ Không thể vô hiệu hóa tài khoản!");
+      toast.error(err?.response?.data?.message || "❌ Không thể vô hiệu hóa tài khoản!");
     }
   },
 
@@ -103,7 +103,7 @@ async fetchUsers(setData, setLoading) {
       if (refresh) refresh();
     } catch (err) {
       console.error("❌ Không thể kích hoạt tài khoản:", err);
-      toast.error("❌ Không thể kích hoạt tài khoản!");
+      toast.error(err?.response?.data?.message || "❌ Không thể kích hoạt tài khoản!");
     }
   },
 // ✅ Reset mật khẩu
@@ -139,7 +139,7 @@ async resetPassword(id, fullName = "") {
 
   } catch (err) {
     console.error("❌ Lỗi reset mật khẩu:", err);
-    toast.error("❌ Không thể đặt lại mật khẩu!");
+    toast.error(err?.response?.data?.message || "❌ Không thể đặt lại mật khẩu!");
   }
 },
 
@@ -152,7 +152,7 @@ async resetPassword(id, fullName = "") {
       if (refresh) refresh();
     } catch (err) {
       console.error("❌ Không thể xoá người dùng:", err);
-      toast.error("❌ Không thể xoá người dùng!");
+      toast.error(err?.response?.data?.message || "❌ Không thể xoá người dùng!");
     }
   },
 
@@ -175,7 +175,7 @@ async resetPassword(id, fullName = "") {
       return res.data;
     } catch (err) {
       console.error("❌ Lỗi cập nhật quyền:", err);
-      toast.error("❌ Không thể cập nhật quyền cho vai trò!");
+      toast.error(err?.response?.data?.message || "❌ Không thể cập nhật quyền cho vai trò!");
       throw err;
     }
   },
@@ -205,7 +205,7 @@ async toggleLock(userId, isActive, refresh) {
     }
   } catch (err) {
     console.error("❌ Lỗi khi đổi trạng thái người dùng:", err);
-    toast.error("Không thể đổi trạng thái tài khoản!");
+    toast.error(err?.response?.data?.message || "Không thể đổi trạng thái tài khoản!");
   }
 },
 

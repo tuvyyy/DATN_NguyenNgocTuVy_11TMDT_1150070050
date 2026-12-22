@@ -36,7 +36,7 @@ public class OperationsController : ControllerBase
     {
         status = "online",
         database = _db.Database.GetDbConnection().Database,
-        serverTime = DateTime.Now,
+        serverTime = ClinicClock.Now,
         realtime = true,
         locale = "vi-VN",
         timeZone = "Asia/Ho_Chi_Minh"
@@ -47,7 +47,7 @@ public class OperationsController : ControllerBase
     {
         var userId = CurrentUserId;
         var roles = CurrentRoles;
-        var now = DateTime.Now;
+        var now = ClinicClock.Now;
         var rows = await _db.SystemNotifications.AsNoTracking()
             .Where(x => (!x.ExpiresAt.HasValue || x.ExpiresAt > now)
                 && (!x.TargetUserId.HasValue || x.TargetUserId == userId)
@@ -84,7 +84,7 @@ public class OperationsController : ControllerBase
         if (!await _db.SystemNotificationReads.AnyAsync(x => x.NotificationId == id && x.UserId == userId))
         {
             _db.SystemNotificationReads.Add(new SystemNotificationRead
-                { NotificationId = id, UserId = userId, ReadAt = DateTime.Now });
+                { NotificationId = id, UserId = userId, ReadAt = ClinicClock.Now });
             await _db.SaveChangesAsync();
         }
         return NoContent();
@@ -103,7 +103,7 @@ public class OperationsController : ControllerBase
             Severity = Normalize(request.Severity, "INFO"),
             TargetRole = string.IsNullOrWhiteSpace(request.TargetRole) ? null : request.TargetRole.Trim().ToUpperInvariant(),
             TargetUserId = request.TargetUserId, CreatedByUserId = CurrentUserId,
-            CreatedAt = DateTime.Now, ExpiresAt = request.ExpiresAt
+            CreatedAt = ClinicClock.Now, ExpiresAt = request.ExpiresAt
         };
         _db.SystemNotifications.Add(entity);
         await _db.SaveChangesAsync();
@@ -161,7 +161,7 @@ public class OperationsController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(request.Description))
             return BadRequest(new { message = "Vui lòng mô tả tình huống cần hỗ trợ." });
-        var now = DateTime.Now;
+        var now = ClinicClock.Now;
         var entity = new SupportRequest
         {
             RequesterUserId = CurrentUserId,
@@ -206,8 +206,8 @@ public class OperationsController : ControllerBase
         entity.Status = Normalize(request.Status, entity.Status);
         entity.AdminNote = request.AdminNote;
         entity.AssignedToUserId = request.AssignedToUserId;
-        entity.UpdatedAt = DateTime.Now;
-        entity.ResolvedAt = entity.Status == "RESOLVED" ? DateTime.Now : null;
+        entity.UpdatedAt = ClinicClock.Now;
+        entity.ResolvedAt = entity.Status == "RESOLVED" ? ClinicClock.Now : null;
         await _db.SaveChangesAsync();
         await _hub.Clients.Group($"user:{entity.RequesterUserId}").SendAsync("SupportUpdated",
             new { entity.Id, entity.Status, entity.AdminNote, entity.UpdatedAt });
@@ -246,7 +246,7 @@ public class OperationsController : ControllerBase
 
     private bool CanSeeNotification(SystemNotification notification)
     {
-        if (notification.ExpiresAt.HasValue && notification.ExpiresAt <= DateTime.Now) return false;
+        if (notification.ExpiresAt.HasValue && notification.ExpiresAt <= ClinicClock.Now) return false;
         if (notification.TargetUserId.HasValue && notification.TargetUserId != CurrentUserId) return false;
         if (notification.TargetRole != null && !CurrentRoles.Contains(notification.TargetRole)) return false;
         return true;

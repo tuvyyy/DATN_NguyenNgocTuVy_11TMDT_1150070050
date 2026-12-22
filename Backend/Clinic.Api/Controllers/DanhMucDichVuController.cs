@@ -139,7 +139,7 @@ namespace Clinic.Api.Controllers
 
             if (activeOnly)
             {
-                var d = DateOnly.FromDateTime(atDate?.Date ?? DateTime.Today);
+                var d = DateOnly.FromDateTime(atDate?.Date ?? ClinicClock.Today);
                 q = q.Where(x =>
                     x.HoatDong == true &&
                     x.NgayApDung <= d &&
@@ -250,7 +250,7 @@ namespace Clinic.Api.Controllers
                 || entity.IdDichVu != dto.IdDichVu || entity.IdPhong != dto.IdPhong
                 || entity.DoiTuongApDung != dto.DoiTuongApDung)
             {
-                if (dto.NgayApDung.Date < DateTime.Today)
+                if (dto.NgayApDung.Date < ClinicClock.Today)
                     return BadRequest("Giá mới phải có hiệu lực từ hôm nay hoặc sau đó.");
                 return await CreateDichVuGia(dto);
             }
@@ -278,7 +278,7 @@ namespace Clinic.Api.Controllers
         [HttpGet("dich-vu-gia/hien-hanh")]
         public async Task<IActionResult> GetGiaHienHanh()
         {
-            var today = DateOnly.FromDateTime(DateTime.Today);
+            var today = DateOnly.FromDateTime(ClinicClock.Today);
 
             var rows = await _db.DichVuGia.AsNoTracking()
                 .Where(x => x.HoatDong == true &&
