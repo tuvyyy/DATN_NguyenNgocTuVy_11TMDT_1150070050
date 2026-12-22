@@ -145,12 +145,12 @@ export const FORECAST_CASES = [
 
 export const EXAM_CASES = [
   { id: "cho_ve", title: "Đau nửa đầu, cho về", expect: "Đủ thông tin bắt buộc. Lưu kết luận bình thường." },
+  { id: "hen_kham", title: "Đau nửa đầu, hẹn khám sau 7 ngày", expect: "Điền sẵn kết luận và giấy hẹn khám. Bác sĩ ký giấy hẹn rồi lưu kết luận." },
   {
     id: "loet_da_day",
     title: "Loét dạ dày tá tràng",
     expect: "Dùng trước case kê đơn \"Chống chỉ định\": kê Ibuprofen sẽ bị chặn.",
   },
-  { id: "hen_kham", title: "Hẹn tái khám sau 7 ngày", expect: "Điền sẵn giấy hẹn. Bác sĩ ký giấy hẹn rồi lưu kết luận." },
   { id: "thieu_chan_doan", title: "Thiếu chẩn đoán cuối", expect: "Bấm lưu bị chặn: bắt buộc nhập chẩn đoán cuối." },
 ];
 

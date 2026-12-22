@@ -11,9 +11,25 @@ export const AUTO_RUN_STEPS = [
   { id: "send", label: "Gửi kết quả về phòng khám" },
 ];
 
+// Calls already made for one order, read from its row in the doctor's order list.
+function finishedCalls({ id, trangThai, trangThaiKetQua, trangThaiHienThi }) {
+  const state = String(trangThai || "").toLowerCase();
+  const result = String(trangThaiKetQua || "").toLowerCase();
+  const approved = result === "approved" || result === "sent";
+  const calls = [];
+  if (["processing", "done", "sent"].includes(state)) calls.push("nhan");
+  if (["completed", "approved", "sent"].includes(result)) calls.push("ketqua");
+  if (["done", "sent"].includes(state)) calls.push("hoanthanh");
+  if (approved) calls.push("duyet");
+  if (approved && trangThaiHienThi !== "Chờ bác sĩ xác nhận CT") calls.push("review");
+  if (state === "sent") calls.push("send");
+  return calls.map((call) => `${call}-${id}`);
+}
+
 // Performs the middle roles through the same endpoints as their screens, each with its own demo account.
 // Tokens stay in memory, so the doctor who is signed in keeps their session.
 // `done` remembers finished calls, so a retry continues from the one that failed.
+// Steps already done by hand on the real screens are skipped too.
 export async function runDemoMiddleSteps({ idLanKham, orders }, { done = new Set(), onStep, pause = 600 } = {}) {
   const sessions = {};
   const signIn = async (role) => {
@@ -33,6 +49,12 @@ export async function runDemoMiddleSteps({ idLanKham, orders }, { done = new Set
     await once(id, action);
     if (pause) await new Promise((resolve) => setTimeout(resolve, pause));
   };
+
+  const { headers: doctorHeaders } = await signIn("technician");
+  const { data: rows } = await axios.get(`${API}/bacsi/dvkt/lankham/${idLanKham}`, { headers: doctorHeaders });
+  const current = (Array.isArray(rows) ? rows : []).filter((row) => orders.some(({ id }) => Number(id) === Number(row.id)));
+  current.forEach((row) => finishedCalls(row).forEach((call) => done.add(call)));
+  if (current.length === orders.length && current.every((row) => row.daThanhToan)) done.add("pay");
 
   await step("pay", async () => {
     const { userId, headers } = await signIn("cashier");
@@ -61,6 +83,7 @@ export async function runDemoMiddleSteps({ idLanKham, orders }, { done = new Set
 
   await step("review", async () => {
     const { headers } = await signIn("ctReviewer");
+    if (orders.every(({ id }) => done.has(`review-${id}`))) return;
     const { data: queue } = await axios.get(`${API}/ct-review`, { headers });
     for (const { id } of orders) {
       await once(`review-${id}`, async () => {

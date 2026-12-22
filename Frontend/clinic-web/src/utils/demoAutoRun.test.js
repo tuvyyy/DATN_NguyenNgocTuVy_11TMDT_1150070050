@@ -46,3 +46,16 @@ test("Không có hóa đơn của bệnh nhân thì dừng, không thu nhầm ng
   await expect(runDemoMiddleSteps(order, { pause: 0 })).rejects.toThrow("Không tìm thấy hóa đơn");
   expect(axios.put).not.toHaveBeenCalled();
 });
+
+test.each([
+  ["chờ bác sĩ đọc CT", { trangThai: "done", trangThaiKetQua: "approved", trangThaiHienThi: "Chờ bác sĩ xác nhận CT" }, ["ct-review/51", "ktv/dvkt/send/51"]],
+  ["đang thực hiện, chưa có kết quả", { trangThai: "processing", trangThaiKetQua: null, trangThaiHienThi: "Đang thực hiện" },
+    ["ktv/dvkt/hoanthanh/51", "ktv/dvkt/duyet/51", "ct-review/51", "ktv/dvkt/send/51"]],
+  ["đã gửi", { trangThai: "sent", trangThaiKetQua: "sent", trangThaiHienThi: "Đã gửi" }, []],
+])("Đã làm tay đến lúc %s thì chỉ chạy phần còn lại, không thu tiền lại", async (_, row, expected) => {
+  const other = axios.get.getMockImplementation();
+  axios.get.mockImplementation(async (url) => (url.endsWith("/lankham/84302") ? { data: [{ id: 51, daThanhToan: true, ...row }] } : other(url)));
+  await runDemoMiddleSteps(order, { pause: 0 });
+  expect(axios.put).not.toHaveBeenCalled();
+  expect(axios.patch.mock.calls.map(([url]) => url.split("/api/")[1])).toEqual(expected);
+});

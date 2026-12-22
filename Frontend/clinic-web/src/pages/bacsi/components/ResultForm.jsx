@@ -47,6 +47,7 @@ import { exportPdfDVKT } from "../../../api/ThucHienDVKTApi";
 import { exportGiayKetLuanKhamPDF, exportPhieuChiDinhXetNghiemPDF, exportTomTatKhamPDF } from "../../../api/BacSiApi";
 import { formatAppointmentDate, formatAppointmentTime } from "../../../utils/appointmentTime";
 import DemoCaseMenu from "../../../components/DemoCaseMenu";
+import DemoContinueCt from "../../../components/DemoContinueCt";
 import { EXAM_CASES, createDemoExam } from "../../../utils/demoFill";
 
 const lockedStatuses = new Set(["DA_KHAM", "CHO_THANH_TOAN", "DA_THANH_TOAN", "DA_HUY", "DA_DONG", "DONG"]);
@@ -1417,6 +1418,7 @@ export default function ResultForm({
               <ActionButton icon={Printer} label="In phiếu chỉ định" onClick={onPrintChiDinhXetNghiem} disabled={!canExport || !dsDVKT.some(isPrintableInstructionOrder)} tone="purple" />
               <ActionButton icon={Plus} label="Thêm chỉ định" onClick={onOpenChiDinh} disabled={statusLocked || !canAdd} tone="green" />
             </div>
+            {!readonly && <DemoContinueCt idLanKham={selected?.id} orders={currentClsOrders} />}
             <DVKTTable
               dsDVKT={summaryClsOrders}
               currentLanKhamId={selected?.id}
