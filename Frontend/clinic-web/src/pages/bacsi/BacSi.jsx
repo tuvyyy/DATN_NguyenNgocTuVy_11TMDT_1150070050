@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "react-toastify";
 
 import MainLayout from "../../layouts/MainLayout";
+import { readDemoVisit } from "../../utils/demoFlow";
 import { usePermission } from "../../hooks/UsePermission";
 
 import {
@@ -147,7 +148,9 @@ export default function BacSi() {
       const list = rooms.map(normalizeRoom).filter(Boolean);
       const previous = currentRoom.current;
       const preferred = previous?.idPhong ?? (Number(localStorage.getItem(roomKey)) || Number(user.idPhong));
-      const match = list.find((room) => room.idPhong === preferred);
+      // Khi trình diễn, lần vào đầu tiên mở đúng phòng của bệnh nhân vừa tiếp đón.
+      const demoRoom = previous ? null : list.find((room) => room.idPhong === Number(readDemoVisit()?.idPhong));
+      const match = demoRoom ?? list.find((room) => room.idPhong === preferred);
       const next = match ?? list[0] ?? null;
       if (preferred && !match && next) {
         const from = previous?.maPhong || previous?.tenPhong || "#" + preferred;
@@ -267,6 +270,8 @@ function RoomWorkspace({ user, idBacSi, idPhong, permission, phongList, chooseRo
   const phong = phongList.find((room) => room.idPhong === idPhong);
   const [waiting, setWaiting] = useState({});
   const listRequest = useRef(0);
+  const [demoVisitId] = useState(() => Number(readDemoVisit()?.idLanKham) || null);
+  const demoOpened = useRef(false);
   const [listChoKham, setListChoKham] = useState([]);
   const [listHomNay, setListHomNay] = useState([]);
   const [listDaKham, setListDaKham] = useState([]);
@@ -404,25 +409,36 @@ function RoomWorkspace({ user, idBacSi, idPhong, permission, phongList, chooseRo
     if (!selected?.id) setDonThuoc(null);
   }, [selected?.id, selected?.idBenhNhan]);
 
+  // Trình diễn: mở sẵn bệnh nhân vừa tiếp đón, không phải tìm trong hàng đợi.
+  useEffect(() => {
+    if (!demoVisitId || demoOpened.current || selected?.id) return;
+    const row = uniqueRows([...listChoKham, ...listHomNay]).find((item) => Number(item.id) === demoVisitId);
+    if (!row || !["CHO_KHAM", "DANG_KHAM"].includes(row.trangThai)) return;
+    demoOpened.current = true;
+    handleSelectPatient(row);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demoVisitId, listChoKham, listHomNay, selected?.id]);
+
   const currentList = useMemo(() => {
+    const demoFirst = (rows) => [...rows].sort((a, b) => Number(Number(b.id) === demoVisitId) - Number(Number(a.id) === demoVisitId));
     if (filter === "DA_KHAM") {
       return latestRowsByPatient(listDaKham);
     }
 
     if (filter === "HOM_NAY") {
-      return uniqueRows(listHomNay);
+      return demoFirst(uniqueRows(listHomNay));
     }
 
     // Ca đang khám của hôm nay lên trước, các lượt cũ còn dở xếp sau.
     const today = new Date().toDateString();
     const startedToday = (row) => new Date(row.thoiGianBatDau || row.createdAt || 0).toDateString() === today;
     const inProgress = uniqueRows(listHomNay).filter((x) => x.trangThai === "DANG_KHAM");
-    return uniqueRows([
+    return demoFirst(uniqueRows([
       ...listChoKham,
       ...inProgress.filter(startedToday),
       ...inProgress.filter((x) => !startedToday(x)),
-    ]);
-  }, [filter, listChoKham, listHomNay, listDaKham]);
+    ]));
+  }, [filter, listChoKham, listHomNay, listDaKham, demoVisitId]);
 
   const counts = {
     choKham: uniqueRows(listChoKham).length,

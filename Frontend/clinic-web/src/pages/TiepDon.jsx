@@ -1216,7 +1216,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
       const demoCase = demoIntake.demoCase;
       toast.success(demoCase ? `${demoCase.title}: ${demoCase.expect}` : "Đã điền bệnh nhân mẫu. Bấm Lưu tiếp đón & chọn phòng khám để tiếp tục.", {
         containerId: "app-global",
-        position: "bottom-right",
+        position: "bottom-left",
         toastId: "reception-demo-filled",
       });
     }

@@ -1,0 +1,48 @@
+import axios from "axios";
+import { runDemoMiddleSteps } from "./demoAutoRun";
+
+jest.mock("axios", () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn() } }));
+
+const order = { idLanKham: 84302, orders: [{ id: 51, name: "CT Scan ngực" }] };
+const token = (config) => config.headers.Authorization;
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  axios.post.mockImplementation(async (url, body) => (url.endsWith("/login")
+    ? { data: { userId: body.TenDangNhap === "doctor2" ? 6 : 5, token: body.TenDangNhap } } : { data: {} }));
+  axios.get.mockImplementation(async (url) => (url.endsWith("/ct-review")
+    ? { data: [{ id: 51, nhapLuc: "2026-12-22T14:00:00" }] }
+    : { data: { items: [{ idLanKham: 1, maHd: "HDCLS-1" }, { idLanKham: 84302, maHd: "HDCLS-2" }] } }));
+  axios.put.mockResolvedValue({ data: {} });
+  axios.patch.mockResolvedValue({ data: {} });
+});
+
+test("Thu đúng hóa đơn của bệnh nhân rồi chạy đủ các vai theo thứ tự", async () => {
+  await runDemoMiddleSteps(order, { pause: 0 });
+  expect(axios.put).toHaveBeenCalledTimes(1);
+  expect(axios.put.mock.calls[0][0]).toMatch(/HDCLS-2$/);
+  expect(token(axios.put.mock.calls[0][2])).toBe("Bearer cashier1");
+  const result = axios.post.mock.calls.find(([url]) => url.endsWith("/ketqua"))[1];
+  expect(result).toMatchObject({ idChiDinhDVKT: 51, bacSiDocId: 6 });
+  [result.ketQuaText, result.ketLuanCt, result.danDoCt].forEach((text) => expect(text).toBeTruthy());
+  expect(axios.patch.mock.calls.map(([url, , config]) => [url.split("/api/")[1], token(config)])).toEqual([
+    ["ktv/dvkt/nhan/51", "Bearer doctor1"], ["ktv/dvkt/hoanthanh/51", "Bearer doctor1"], ["ktv/dvkt/duyet/51", "Bearer doctor1"],
+    ["ct-review/51", "Bearer doctor2"], ["ktv/dvkt/send/51", "Bearer doctor1"],
+  ]);
+});
+
+test("Lỗi giữa chừng thì chạy tiếp, không thu tiền hay nhận chỉ định lần hai", async () => {
+  const done = new Set();
+  axios.patch.mockResolvedValueOnce({ data: {} }).mockRejectedValueOnce(new Error("mất mạng"));
+  await expect(runDemoMiddleSteps(order, { done, pause: 0 })).rejects.toThrow("mất mạng");
+  await runDemoMiddleSteps(order, { done, pause: 0 });
+  expect(axios.put).toHaveBeenCalledTimes(1);
+  expect(axios.patch.mock.calls.filter(([url]) => url.includes("/nhan/"))).toHaveLength(1);
+  expect(axios.patch.mock.calls.filter(([url]) => url.includes("/send/"))).toHaveLength(1);
+});
+
+test("Không có hóa đơn của bệnh nhân thì dừng, không thu nhầm người khác", async () => {
+  axios.get.mockResolvedValue({ data: { items: [{ idLanKham: 1, maHd: "HDCLS-1" }] } });
+  await expect(runDemoMiddleSteps(order, { pause: 0 })).rejects.toThrow("Không tìm thấy hóa đơn");
+  expect(axios.put).not.toHaveBeenCalled();
+});

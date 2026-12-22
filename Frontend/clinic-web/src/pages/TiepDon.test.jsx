@@ -133,6 +133,6 @@ test("giữ dữ liệu đang nhập đến khi người dùng xác nhận đi�
   fireEvent.click(screen.getByRole("button", { name: "Điền mẫu" }));
   expect(fullName.value).toMatch(/^Mẫu - /);
   const message = await screen.findByText(/Bệnh nhân mới, đủ thông tin: /);
-  expect(message.closest(".Toastify__toast-container--bottom-right")).not.toBeNull();
+  expect(message.closest(".Toastify__toast-container--bottom-left")).not.toBeNull();
   expect(message.closest("main")).toBeNull();
 });

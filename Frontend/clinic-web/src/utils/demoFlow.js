@@ -2,6 +2,10 @@
 // Only active in a tab that signed in through the quick-login menu.
 const ACTIVE_KEY = "tiuv_demo_flow";
 const NEXT_KEY = "tiuv_demo_next";
+// The patient just received: { idLanKham, idPhong }. Kept until the visit is concluded.
+const VISIT_KEY = "tiuv_demo_visit";
+// The CT orders just created: { idLanKham, orders: [{ id, name }] }.
+const ORDER_KEY = "tiuv_demo_order";
 export const DEMO_STEP_EVENT = "tiuv:demo-step";
 
 // `account` is the id of an entry in QUICK_LOGIN_ACCOUNTS (AuthPage).
@@ -28,16 +32,34 @@ const AFTER = {
 };
 
 const isActive = () => sessionStorage.getItem(ACTIVE_KEY) === "1";
+export const isDemoFlow = isActive;
+
+function readJson(key) {
+  try {
+    return isActive() ? JSON.parse(sessionStorage.getItem(key)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export const readDemoVisit = () => readJson(VISIT_KEY);
+export const readDemoOrder = () => readJson(ORDER_KEY);
 
 export function setDemoFlow(active) {
   sessionStorage.removeItem(NEXT_KEY);
   if (active) sessionStorage.setItem(ACTIVE_KEY, "1");
-  else sessionStorage.removeItem(ACTIVE_KEY);
+  else [ACTIVE_KEY, VISIT_KEY, ORDER_KEY].forEach((key) => sessionStorage.removeItem(key));
   window.dispatchEvent(new Event(DEMO_STEP_EVENT));
 }
 
-export function finishDemoStep(name) {
+export function finishDemoStep(name, detail) {
   if (!isActive() || !AFTER[name]) return;
+  if (name === "reception") {
+    sessionStorage.removeItem(ORDER_KEY);
+    sessionStorage.setItem(VISIT_KEY, JSON.stringify(detail || null));
+  }
+  if (name === "order") sessionStorage.setItem(ORDER_KEY, JSON.stringify(detail || null));
+  if (name === "concluded") sessionStorage.removeItem(VISIT_KEY);
   sessionStorage.setItem(NEXT_KEY, name);
   window.dispatchEvent(new Event(DEMO_STEP_EVENT));
 }
@@ -49,7 +71,7 @@ export function clearDemoStep() {
 
 export function readDemoStep() {
   const step = isActive() ? AFTER[sessionStorage.getItem(NEXT_KEY)] : null;
-  return step ? { ...step, label: DEMO_STEPS[step.next].label, url: `/login?buoc=${step.next}` } : null;
+  return step ? { ...step, id: sessionStorage.getItem(NEXT_KEY), label: DEMO_STEPS[step.next].label, url: `/login?buoc=${step.next}` } : null;
 }
 
 export function demoStepFromUrl(search) {

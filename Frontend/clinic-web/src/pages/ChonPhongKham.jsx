@@ -140,7 +140,7 @@ function RoomAssignmentWorkspace({ encounterId }) {
       trangThai: response.data?.alreadyAssigned ? previous.trangThai : "CHO_KHAM",
       assignedRooms: [{ ...selectedRoom, ...response.data }],
     }));
-    finishDemoStep("reception");
+    finishDemoStep("reception", { idLanKham: response.data?.idLanKham, idPhong: response.data?.idPhong ?? selectedRoom.idPhong });
   };
 
   const returnToReception = (

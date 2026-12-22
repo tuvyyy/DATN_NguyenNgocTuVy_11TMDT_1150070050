@@ -61,7 +61,8 @@ const DEMO_PATIENT_NAMES = [
   { name: "Võ Quốc Bảo", gender: "Nam" },
   { name: "Đặng Đức Huy", gender: "Nam" },
 ];
-const DEMO_VISIT_REASONS = ["Đau đầu nhẹ", "Ho nhẹ vài ngày", "Khám sức khỏe định kỳ", "Mỏi vai gáy"];
+// Same story through every role: cough, then chest CT, then bronchitis.
+const DEMO_VISIT_REASON = "Ho kéo dài, tức ngực nhẹ";
 
 export function createDemoIntake(caseId = "moi_hop_le", today = new Date(), random = Math.random) {
   const randomInt = (min, max) => min + Math.floor(random() * (max - min + 1));
@@ -90,7 +91,7 @@ export function createDemoIntake(caseId = "moi_hop_le", today = new Date(), rand
       cccd: `00000${digits}`,
       so_dien_thoai: `030${digits}`,
       email: `benhnhan.${digits}@example.invalid`,
-      ly_do_kham: elderly ? "Chóng mặt, mệt mỏi" : DEMO_VISIT_REASONS[randomInt(0, DEMO_VISIT_REASONS.length - 1)],
+      ly_do_kham: elderly ? "Chóng mặt, mệt mỏi" : DEMO_VISIT_REASON,
       ...(elderly ? { muc_uu_tien: "Ưu tiên" } : {}),
       ghi_chu_tiep_don: "Bệnh nhân mẫu dùng để trình diễn.",
     },
@@ -143,7 +144,7 @@ export const FORECAST_CASES = [
 // ======================================================
 
 export const EXAM_CASES = [
-  { id: "cho_ve", title: "Viêm họng, cho về", expect: "Đủ thông tin bắt buộc. Lưu kết luận bình thường." },
+  { id: "cho_ve", title: "Viêm phế quản, cho về", expect: "Đủ thông tin bắt buộc. Lưu kết luận bình thường." },
   {
     id: "loet_da_day",
     title: "Loét dạ dày tá tràng",
@@ -155,6 +156,12 @@ export const EXAM_CASES = [
 
 // Diagnosis templates keyed by words found in the disease name.
 const EXAM_TEMPLATES = [
+  {
+    keys: ["viem phe quan"],
+    soBo: "Ho kéo dài, theo dõi viêm phế quản",
+    ketQua: "Ho có đờm trắng, không khó thở. Phổi thông khí đều, vài ran phế quản. Tim đều.",
+    loiDan: "Uống nhiều nước ấm, tránh khói bụi. Đến ngay cơ sở y tế nếu sốt cao hoặc khó thở.",
+  },
   {
     keys: ["viem hong", "viem amidan", "hong"],
     soBo: "Theo dõi viêm họng cấp",
@@ -197,6 +204,8 @@ const PREFERRED_DISEASES = ["viem hong", "viem xoang", "viem tai giua", "di ung"
 
 function chooseDisease(options, caseId) {
   if (caseId === "loet_da_day") return options.find((item) => normalize(item.ten).includes("loet da day")) || null;
+  const bronchitis = options.find((item) => normalize(item.ten).includes("viem phe quan"));
+  if (bronchitis) return bronchitis;
   const preferred = options.filter((item) => PREFERRED_DISEASES.some((key) => normalize(item.ten).includes(key)));
   if (preferred.length) return pick(preferred);
   return options.length ? pick(options) : null;

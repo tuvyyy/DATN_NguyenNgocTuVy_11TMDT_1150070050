@@ -1,4 +1,4 @@
-import { finishDemoStep } from "../../../../utils/demoFlow";
+import { finishDemoStep, isDemoFlow } from "../../../../utils/demoFlow";
 import Swal from "sweetalert2";
 import React, { useEffect, useState } from "react";
 import { Activity } from "lucide-react";
@@ -10,6 +10,12 @@ import ModalDVKTList from "./ModalChiDinhDVKTList";
 import ModalDVKTSelected from "./ModalChiDinhDVKTSelected";
 import ModalDVKTTotals from "./ModalChiDinhDVKTTotals";
 import BacSiApi from "../../../../api/BacSiApi";
+
+const isCt = (dv) => /^CDHA-CT-/i.test(dv.maDvkt || "");
+const ORDER_FIELDS = [
+  { key: "chanDoanChiDinh", label: "Chẩn đoán chỉ định", maxLength: 512 },
+  { key: "ghiChu", label: "Yêu cầu kiểm tra", maxLength: 250 },
+];
 
 export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) {
   const [loading, setLoading] = useState(false);
@@ -49,6 +55,10 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
   function toggleSelect(item) {
     const exists = selected.find((x) => x.id === item.id);
     setSelected(exists ? selected.filter((x) => x.id !== item.id) : [...selected, { ...item, soLuong: 1 }]);
+    // Presentation only: picking a CT fills its required fields; the doctor can still edit them.
+    if (!exists && isDemoFlow() && isCt(item) && !orderFields[item.id]) {
+      setOrderFields({ ...orderFields, [item.id]: createDemoClinicalOrder(item.tenDvkt) });
+    }
   }
 
   // Presentation shortcut: selects the service of the chosen case and fills its order fields.
@@ -104,11 +114,22 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
       return;
     }
 
-    if(selected.some(dv=>/^CDHA-CT-/i.test(dv.maDvkt) && (!orderFields[dv.id]?.chanDoanChiDinh?.trim() || !orderFields[dv.id]?.ghiChu?.trim()))){
-      return Swal.fire("Thiếu chỉ định CT","Nhập chẩn đoán và yêu cầu kiểm tra.","warning");
+    const missing = selected.filter(isCt)
+      .flatMap((dv) => ORDER_FIELDS.map(({ key }) => ({ id: dv.id, key })))
+      .find(({ id, key }) => !orderFields[id]?.[key]?.trim());
+    if (missing) {
+      await Swal.fire({
+        icon: "warning",
+        title: "Thiếu chỉ định CT",
+        text: "Nhập chẩn đoán và yêu cầu kiểm tra ở hai ô viền đỏ phía trên bên phải.",
+        didClose: () => document.getElementById(`chi-dinh-${missing.id}-${missing.key}`)?.focus(),
+      });
+      return;
     }
     setLoading(true);
-    const printWindow = openPrintPlaceholder();
+    // The printed slip opens a new tab; skip it while presenting (it can be reprinted from the visit).
+    const presenting = isDemoFlow();
+    const printWindow = presenting ? null : openPrintPlaceholder();
 
     try {
       const createdIds = [];
@@ -135,7 +156,7 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
         if (createdId) createdIds.push(createdId);
       }
 
-      if (createdIds.length > 0) {
+      if (createdIds.length > 0 && !presenting) {
         const pdf = await BacSiApi.exportPhieuChiDinhXetNghiemPDF(idLanKham, createdIds);
         openPdfBlob(pdf, printWindow);
       } else if (printWindow && !printWindow.closed) {
@@ -143,7 +164,11 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
       }
 
       onClose(true, { chiDinhIds: createdIds });
-      if (createdIds.length) finishDemoStep("order");
+      if (createdIds.length) {
+        const orders = selected.map((dv, index) => ({ id: createdIds[index], name: dv.tenDvkt }));
+        // Only CT can run through the middle roles automatically.
+        finishDemoStep("order", selected.every(isCt) && orders.every((order) => order.id) ? { idLanKham, orders } : null);
+      }
     } catch (err) {
       console.error("[ModalChiDinhDVKT] Lỗi handleSubmit()", err);
       if (printWindow && !printWindow.closed) printWindow.close();
@@ -201,13 +226,27 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
           </div>
 
           <div className="w-1/2 flex flex-col min-h-0">
-            <div className="max-h-32 overflow-auto">
-              {selected.map(dv=><div key={dv.id} className="grid grid-cols-3 gap-2 px-3 py-1 text-xs items-center bg-sky-50">
-                <strong>{dv.tenDvkt}{/^CDHA-CT-/i.test(dv.maDvkt)?" *":""}</strong>
-                {[["chanDoanChiDinh","Chẩn đoán chỉ định"],["ghiChu","Yêu cầu kiểm tra"]].map(([k,label])=>
-                  <input key={k} aria-label={label} placeholder={label} className="border rounded-lg px-2 h-9" maxLength={k==="ghiChu"?250:512}
-                    value={orderFields[dv.id]?.[k]||""} onChange={e=>setOrderFields({...orderFields,[dv.id]:{...orderFields[dv.id],[k]:e.target.value}})}/>)}
-              </div>)}
+            <div className="max-h-60 shrink-0 space-y-2 overflow-auto px-4 pt-3 empty:hidden">
+              {selected.map((dv) => (
+                <fieldset key={dv.id} className="rounded-xl border border-sky-200 bg-sky-50 px-3 pb-3 pt-1">
+                  <legend className="px-1 text-sm font-bold text-slate-800">Lý do chỉ định: {dv.tenDvkt}</legend>
+                  <div className="grid grid-cols-2 gap-3">
+                    {ORDER_FIELDS.map(({ key, label, maxLength }) => {
+                      const missing = isCt(dv) && !orderFields[dv.id]?.[key]?.trim();
+                      return (
+                        <label key={key} className="text-xs font-semibold text-slate-700">
+                          {label}{isCt(dv) && <span className="text-rose-600"> *</span>}
+                          <input aria-label={label} aria-invalid={missing} maxLength={maxLength} id={`chi-dinh-${dv.id}-${key}`}
+                            placeholder={isCt(dv) ? "Bắt buộc với CT" : "Không bắt buộc"}
+                            className={`mt-1 h-10 w-full rounded-lg border bg-white px-2 text-sm font-normal text-slate-900 ${missing ? "border-rose-400" : "border-slate-300"}`}
+                            value={orderFields[dv.id]?.[key] || ""}
+                            onChange={(e) => setOrderFields({ ...orderFields, [dv.id]: { ...orderFields[dv.id], [key]: e.target.value } })} />
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              ))}
             </div>
             <ModalDVKTTotals selected={selected} />
 

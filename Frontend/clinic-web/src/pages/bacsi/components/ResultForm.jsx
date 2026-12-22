@@ -358,7 +358,10 @@ export default function ResultForm({
   }, [openKeDon, selected?.id]);
 
   useEffect(() => {
-    const handleRefresh = () => refreshClinicalOrders();
+    const handleRefresh = (event) => {
+      refreshClinicalOrders();
+      if (event.detail?.showResults) setActiveTab("dvkt");
+    };
     window.addEventListener("dvkt-updated", handleRefresh);
     return () => window.removeEventListener("dvkt-updated", handleRefresh);
   }, [refreshClinicalOrders]);
@@ -663,7 +666,7 @@ export default function ResultForm({
     });
 
     if (saved) {
-      await Promise.all([fetchDonTheoLanKham(selected.id,setLocalDonThuoc),refreshClinicalOrders()]);
+      await Promise.all([fetchDonTheoLanKham(selected.id,setLocalDonThuoc),fetchTongHopDonThuoc(selected.id,setDonTongHop),refreshClinicalOrders()]);
       setForceEditable(false);
       setFollowUpForm((old) => ({
         ...createFollowUpDefaults({ ...selected, ...payload }),
@@ -1127,7 +1130,7 @@ export default function ResultForm({
   const openPrintCenter = async () => {
     if (!canExport) return toast.error(noExportPermissionMessage);
     if (!selected?.id) return toast.error("Chưa chọn lượt khám.");
-    await Promise.all([fetchDonTheoLanKham(selected.id,setLocalDonThuoc),refreshClinicalOrders()]);
+    await Promise.all([fetchDonTheoLanKham(selected.id,setLocalDonThuoc),fetchTongHopDonThuoc(selected.id,setDonTongHop),refreshClinicalOrders()]);
     setActiveTab("ketluan");
     setPrintCenterOpen(true);
   };
@@ -1322,7 +1325,8 @@ export default function ResultForm({
   const hideClinicalFieldsForNoExam = activeTreatmentKey === "KHONG_KHAM";
   const currentClsOrders = clsSummary.hienTai?.length ? clsSummary.hienTai : dsDVKT;
   const summaryClsOrders = clsSummary.tongHop?.length ? clsSummary.tongHop : currentClsOrders;
-  const unreadResultCount = summaryClsOrders.filter((dv) => (hasSentResult(dv)) && !dv.bacSiDaDocKetQua).length;
+  const unreadResults = summaryClsOrders.filter((dv) => hasSentResult(dv) && !dv.bacSiDaDocKetQua);
+  const unreadResultCount = unreadResults.length;
   const blockingClsCount = currentClsOrders.filter(isBlockingClsStatus).length;
   const canConcludeNow = hideClinicalFieldsForNoExam || blockingClsCount === 0;
 
@@ -1392,6 +1396,13 @@ export default function ResultForm({
                   <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-700">
                     {unreadResultCount} kết quả chưa xác nhận đọc
                   </span>
+                )}
+                {/* Các nút trong bảng nằm ở cột bên phải, dễ bị khuất trên màn hình hẹp. */}
+                {unreadResultCount > 0 && (
+                  <>
+                    <ActionButton icon={Eye} label={`Xem kết quả ${unreadResults[0].tenDvkt}`} onClick={() => openPdfPreview(unreadResults[0])} tone="blue" />
+                    <ActionButton icon={CheckCircle2} label="Xác nhận đã đọc" onClick={() => onMarkReadDVKT(unreadResults[0])} disabled={!canEdit} tone="green" />
+                  </>
                 )}
               </div>
               <ActionButton icon={Printer} label="In phiếu chỉ định" onClick={onPrintChiDinhXetNghiem} disabled={!canExport || !dsDVKT.some(isPrintableInstructionOrder)} tone="purple" />

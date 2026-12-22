@@ -24,6 +24,7 @@ import {
   UserCheck,
   UserPlus,
 } from "lucide-react";
+import { DEMO_PASS } from "../utils/demoAccounts";
 import { demoStepFromUrl, setDemoFlow } from "../utils/demoFlow";
 
 // =========================================================================
@@ -68,7 +69,6 @@ const requestAuthApi = async (method, path, data, stopOnClientError = true) => {
 // =========================================================================
 // Demo accounts for prefilling the login form
 // =========================================================================
-const DEMO_PASS = "Abcd@1234";
 
 const QUICK_LOGIN_ACCOUNTS = [
   {
