@@ -42,6 +42,11 @@ INSERT dbo.benh_nhan(ma_bn,ho_ten,ngay_sinh,gioi_tinh,created_at)
 SELECT code,N'Bệnh nhân trình diễn '+RIGHT(code,1),'19900101',N'Nam',@now FROM @cases
 WHERE NOT EXISTS(SELECT 1 FROM dbo.benh_nhan WHERE ma_bn=code);
 UPDATE s SET patient=b.id FROM @cases s JOIN dbo.benh_nhan b ON b.ma_bn=s.code;
+-- 1: ca B vào thẳng màn hình bác sĩ (CT đã xác nhận và gửi, nội dung khám điền sẵn), demo chỉ cần một vai.
+-- 0: ca B dừng ở bước chờ bác sĩ đọc CT xác nhận, dùng khi muốn trình diễn đủ các vai.
+DECLARE @bReady bit=1;
+DECLARE @bDisease bigint=(SELECT TOP(1) id FROM dbo.benh WHERE ten=N'Viêm phế quản cấp' ORDER BY id);
+IF @bReady=1 AND @bDisease IS NULL THROW 51012,'Missing sample disease',1;
 DECLARE @penicillin bigint=(SELECT id FROM dbo.thuoc WHERE ten=N'Penicillin' AND hoat_dong=1);
 IF @penicillin IS NULL THROW 51007,'Missing active Penicillin',1;
 DECLARE @allergy nvarchar(100)=N'Nổi mề đay khi dùng Penicillin';
@@ -188,6 +193,15 @@ UPDATE dbo.dvkt_ket_qua SET mau_ket_qua='CT',trang_thai='approved',bac_si_doc_id
     di_ung_ct=N'Penicillin (nổi mề đay)',dan_do_ct=N'Mang kết quả về phòng khám.'
 WHERE id_chi_dinh_dvkt=@orderId;
 IF @@ROWCOUNT<>1 THROW 51006,'Ambiguous CT result',1;
+IF @bReady=1
+BEGIN
+    UPDATE dbo.dvkt_ket_qua SET trang_thai='sent',xac_nhan_luc=@now,
+        file_url=N'/api/pdf/dvkt/'+CAST(@orderId AS nvarchar(20)) WHERE id_chi_dinh_dvkt=@orderId;
+    UPDATE dbo.chi_dinh_dvkt SET trang_thai='sent' WHERE id=@orderId;
+    UPDATE dbo.lan_kham SET chan_doan_so_bo=N'Theo dõi viêm phế quản cấp',id_benh=@bDisease,
+        chan_doan_cuoi=N'Viêm phế quản cấp',huong_xu_tri=N'Cho về',
+        ket_qua_kham=N'Ho kéo dài, không sốt, không khó thở. Phổi thông khí đều, không ran.' WHERE id=@visit;
+END;
 COMMIT;
 SELECT code,patient,record,h.trang_thai,l.id AS visit,l.id_phong FROM @cases s
 JOIN dbo.ho_so_benh_an h ON h.id=s.record LEFT JOIN dbo.lan_kham l ON l.id_ho_so=s.record ORDER BY code;

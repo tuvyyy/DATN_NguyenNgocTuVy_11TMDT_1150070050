@@ -208,10 +208,12 @@ function createFollowUpDefaults(selected) {
   return {
     loaiGiay: savedPaper.loaiGiay || conclusionPaperType(treatment),
     hinhThucDieuTri: treatment,
-    ketQua: savedPaper.ketQua || savedFollowUp.ketQua || selected?.ketQuaKham || "Đỡ",
+    ketQua: savedPaper.ketQua || savedFollowUp.ketQua || (treatmentResults.includes(selected?.ketQuaKham) ? selected.ketQuaKham : "Đỡ"),
     lyDoHen: savedPaper.lyDoHen || savedFollowUp.lyDoHen || "",
     benhKemTheo: savedPaper.benhKemTheo || savedFollowUp.benhKemTheo || selected?.benhKemTheo || selected?.chanDoanCuoi || "",
-    loiDan: savedPaper.loiDan || savedFollowUp.loiDan || "Mang theo giấy hẹn, đơn thuốc, kết quả xét nghiệm/cận lâm sàng khi tái khám.",
+    loiDan: savedPaper.loiDan || savedFollowUp.loiDan || (treatment === "Cho về"
+      ? "Dùng thuốc theo đơn. Đến ngay cơ sở y tế nếu sốt cao, khó thở hoặc bệnh không đỡ."
+      : "Mang theo giấy hẹn, đơn thuốc, kết quả xét nghiệm/cận lâm sàng khi tái khám."),
     ngayHen: formatDateInput(savedPaper.ngayHen || savedFollowUp.ngayHen || ""),
     gioHen: String(savedPaper.ngayHen || savedFollowUp.ngayHen || "").slice(11,16).replace(/^00:00$/,""),
     phongHen: savedPaper.phongHen || savedFollowUp.phongHen || selected?.phong?.tenPhong || "",

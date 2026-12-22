@@ -1,5 +1,5 @@
 // src/pages/bacsi/modals/ModalKeDonThuoc.jsx
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, X, Search } from "lucide-react";
 import { toast } from "react-toastify";
 import Swal from "sweetalert2";
@@ -93,6 +93,7 @@ export default function ModalKeDonThuoc({
 
   // Map theo idThuoc => detail dòng đã chọn
   const [selectedMap, setSelectedMap] = useState({});
+  const demoIdsRef = useRef("");
   const selectedList = useMemo(
     () => Object.values(selectedMap),
     [selectedMap]
@@ -266,7 +267,9 @@ export default function ModalKeDonThuoc({
       toast.warning(`Danh mục thuốc chưa có: ${demo.missing.join(", ")}. Không dựng được case "${demoCase.title}".`);
       return;
     }
-    if (selectedList.length) {
+    // Switching between sample prescriptions needs no question; drugs the doctor picked still do.
+    const currentIds = Object.keys(selectedMap).sort().join();
+    if (selectedList.length && currentIds !== demoIdsRef.current) {
       const answer = await Swal.fire({
         icon: "question",
         title: "Thay các thuốc đang chọn bằng đơn mẫu?",
@@ -283,6 +286,7 @@ export default function ModalKeDonThuoc({
       const id = row.id || row.idThuoc || row.id_thuoc;
       if (id) map[id] = { ...createSelectedItem(row, id), ...fields };
     });
+    demoIdsRef.current = Object.keys(map).sort().join();
     setSelectedMap(map);
     setGhiChuDon((old) => old.trim() || demo.ghiChu);
     setCheckResult(null);
@@ -414,6 +418,17 @@ export default function ModalKeDonThuoc({
 
     return true;
   };
+
+  // The confirm button is labelled F4.
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key !== "F4" || event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      if (!event.repeat && !saving && !checking && !Swal.isVisible()) handleSubmit();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   // ================================
   // Submit (check + save)
