@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   AlertCircle,
@@ -638,11 +638,15 @@ function EncounterList({ initialTab }) {
     setStatusFilter("ALL");
   }, [statusFilter, statusOptions]);
 
+  // Chỉ áp dụng phản hồi của lần tải mới nhất: lần tải chưa lọc (nhiều hồ sơ, chậm hơn)
+  // không được ghi đè kết quả đã lọc theo từ khóa.
+  const listRequestRef = useRef(0);
   const loadList = useCallback(async () => {
     if (authFailed) {
       setListLoading(false);
       return;
     }
+    const requestId = ++listRequestRef.current;
     setListLoading(true);
     const mergedKeyword = [debouncedKeyword, debouncedPhoneKeyword].filter(Boolean).join(" ").trim();
     const effectiveTab = activeTab === "pending" ? "today" : activeTab;
@@ -691,6 +695,7 @@ function EncounterList({ initialTab }) {
             statusFilter
           );
 
+    if (requestId !== listRequestRef.current) return;
     const sourceItems = result?.items || [];
     const nextItems =
       effectiveTab === "cancelled"

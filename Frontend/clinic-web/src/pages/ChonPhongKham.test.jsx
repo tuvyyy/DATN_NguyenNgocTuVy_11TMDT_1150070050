@@ -110,3 +110,19 @@ test("phân biệt phòng trùng tên theo mã phòng và dịch vụ, kể cả
   const selection = screen.getByRole("complementary", { name: "Phòng khám đã chọn" });
   expect(within(selection).getByText("Khám tại Phòng khám Cơ Xương Khớp (BSCKII)")).toBeTruthy();
 });
+
+test("phòng trình diễn PK02 luôn nằm đầu danh sách", async () => {
+  getExamRoomV2.mockResolvedValue({
+    status: 200,
+    data: {
+      hoTen: "Bệnh nhân mẫu", maHs: "HS09", maBn: "BN09", tenKhu: "Khu A",
+      canAssignRoom: true, trangThai: "CHO_DICH_VU", assignedRooms: [],
+      rooms: [...rooms, { idPhong: 99, maPhong: "PK02", tenPhong: "Phòng khám Ngoại thần kinh", khoaPhong: "Ngoại", dichVuKham: [] }],
+    },
+  });
+  render(<ChonPhongKham />);
+
+  const firstRow = (await screen.findAllByRole("row"))[1];
+  expect(within(firstRow).getByText("PK02")).toBeTruthy();
+  expect(within(firstRow).getByText("Trình diễn")).toBeTruthy();
+});

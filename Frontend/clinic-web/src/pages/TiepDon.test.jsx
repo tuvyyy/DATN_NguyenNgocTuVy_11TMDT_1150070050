@@ -63,7 +63,8 @@ test.each(["nút lưu", "F4"])("điền bệnh nhân mẫu và lưu để chọn
 
   fireEvent.click(await screen.findByText("Khu A", { exact: true }));
   fireEvent.click(await screen.findByRole("option", { name: "Khu B" }));
-  fireEvent.click(screen.getByRole("button", { name: "Tạo bệnh nhân mẫu" }));
+  fireEvent.click(screen.getByRole("button", { name: /Tạo bệnh nhân mẫu/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Bệnh nhân mới, đủ thông tin/ }));
 
   const fullName = screen.getByLabelText("Họ tên *").value;
   expect(fullName).toMatch(/^Mẫu - /);
@@ -125,12 +126,13 @@ test("giữ dữ liệu đang nhập đến khi người dùng xác nhận đi�
   await screen.findByText("Khu A", { exact: true });
   const fullName = screen.getByLabelText("Họ tên *");
   fireEvent.change(fullName, { target: { value: "Bệnh nhân đang nhập" } });
-  fireEvent.click(screen.getByRole("button", { name: "Tạo bệnh nhân mẫu" }));
+  fireEvent.click(screen.getByRole("button", { name: /Tạo bệnh nhân mẫu/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /Bệnh nhân mới, đủ thông tin/ }));
   expect(fullName.value).toBe("Bệnh nhân đang nhập");
-  expect(screen.queryByText(/Đã điền bệnh nhân mẫu/)).toBeNull();
+  expect(screen.queryByText(/Bệnh nhân mới, đủ thông tin: /)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Điền mẫu" }));
   expect(fullName.value).toMatch(/^Mẫu - /);
-  const message = await screen.findByText(/Đã điền bệnh nhân mẫu/);
+  const message = await screen.findByText(/Bệnh nhân mới, đủ thông tin: /);
   expect(message.closest(".Toastify__toast-container--bottom-right")).not.toBeNull();
   expect(message.closest("main")).toBeNull();
 });

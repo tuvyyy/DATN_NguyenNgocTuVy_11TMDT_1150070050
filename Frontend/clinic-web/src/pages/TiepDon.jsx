@@ -15,7 +15,6 @@ import {
   Move,
   RefreshCcw,
   Search,
-  Shuffle,
 } from "lucide-react";
 import MainLayout from "../layouts/MainLayout";
 import { usePermission } from "../hooks/UsePermission";
@@ -34,6 +33,8 @@ import {
   upsertPatientV2,
 } from "../api/TiepDonApi";
 import AnimatedSelect from "../components/ui/AnimatedSelect";
+import DemoCaseMenu from "../components/DemoCaseMenu";
+import { RECEPTION_CASES, createDemoIntake } from "../utils/demoFill";
 import { hasMojibake, matchBestOption, normalizeVietnameseText, toLooseKey } from "../utils/textCodec";
 import { formatAppointmentDate, formatAppointmentTime } from "../utils/appointmentTime";
 import "./TiepDon.css";
@@ -101,48 +102,6 @@ const EMPTY_VITAL = {
   trieuChungNguyHiem: "",
   mucDoDau: "",
 };
-
-const DEMO_PATIENT_NAMES = [
-  { name: "Nguyễn Minh Anh", gender: "Nữ" },
-  { name: "Trần Ngọc Mai", gender: "Nữ" },
-  { name: "Lê Hoài Phương", gender: "Nữ" },
-  { name: "Phạm Minh Khang", gender: "Nam" },
-  { name: "Võ Quốc Bảo", gender: "Nam" },
-  { name: "Đặng Đức Huy", gender: "Nam" },
-];
-const DEMO_VISIT_REASONS = ["Đau đầu nhẹ", "Ho nhẹ vài ngày", "Khám sức khỏe định kỳ", "Mỏi vai gáy"];
-
-function createDemoIntake() {
-  const randomInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
-  const patient = DEMO_PATIENT_NAMES[randomInt(0, DEMO_PATIENT_NAMES.length - 1)];
-  const digits = String(randomInt(0, 9999999)).padStart(7, "0");
-  const year = new Date().getFullYear() - randomInt(20, 55);
-  const month = String(randomInt(1, 12)).padStart(2, "0");
-  const day = String(randomInt(1, 28)).padStart(2, "0");
-
-  return {
-    patient: {
-      ho_ten: `Mẫu - ${patient.name}`,
-      gioi_tinh: patient.gender,
-      ngay_sinh: `${year}-${month}-${day}`,
-      cccd: `00000${digits}`,
-      so_dien_thoai: `030${digits}`,
-      email: `benhnhan.${digits}@example.invalid`,
-      ly_do_kham: DEMO_VISIT_REASONS[randomInt(0, DEMO_VISIT_REASONS.length - 1)],
-      ghi_chu_tiep_don: "Bệnh nhân mẫu dùng để trình diễn.",
-    },
-    vital: {
-      nhietDo: (randomInt(364, 373) / 10).toFixed(1),
-      nhipTim: String(randomInt(68, 86)),
-      spo2: String(randomInt(97, 100)),
-      huyetApTamThu: String(randomInt(110, 125)),
-      huyetApTamTruong: String(randomInt(70, 82)),
-      nhipTho: String(randomInt(15, 19)),
-      chieuCao: String(randomInt(155, 177)),
-      canNang: String(randomInt(52, 74)),
-    },
-  };
-}
 
 const STATUS_META = {
   MOI_TAO: { label: "Mới tạo", className: "bg-sky-100 text-sky-700" },
@@ -643,6 +602,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
     errors: {},
   });
   const [formResetAction, setFormResetAction] = useState("");
+  const demoCaseRef = useRef(RECEPTION_CASES[0]);
   const [warningModal, setWarningModal] = useState({ open: false, title: "", message: "" });
   const [timelineModal, setTimelineModal] = useState({
     open: false,
@@ -941,6 +901,11 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
         if (todayRecord.isActive || isActiveEncounterStatus(todayRecord.trangThai)) {
           const areaName = todayRecord.khuTiepDon?.tenKhu || todayRecord.khuTiepDon?.maKhu || "chưa xác định khu";
           const counterName = todayRecord.quayTiepDon?.tenQuay || todayRecord.quayTiepDon?.maQuay || "";
+          const recordDetail = (
+            <strong className="font-bold text-slate-900">
+              {todayRecord.maHs || `#${todayRecord.id}`} vào ngày {toDisplayDate(todayRecord.ngayTao)} lúc {toDisplayTime(todayRecord.ngayTao)}, tại {areaName}{counterName ? ` - ${counterName}` : ""}
+            </strong>
+          );
           setNotice({ type: "", text: "" });
           setWarningModal({
             open: true,
@@ -948,8 +913,8 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
               ? "Cảnh báo trùng hồ sơ ở khu khác"
               : "Cảnh báo trùng hồ sơ trong ngày",
             message: todayRecord.isOtherArea
-              ? `Bệnh nhân đã được tiếp đón bằng hồ sơ ${todayRecord.maHs || `#${todayRecord.id}`} vào ngày ${toDisplayDate(todayRecord.ngayTao)} lúc ${toDisplayTime(todayRecord.ngayTao)}, tại ${areaName}${counterName ? ` - ${counterName}` : ""}. Khu hiện tại không được tiếp đón. Vui lòng hủy tiếp đón tại khu cũ trước.`
-              : `Bệnh nhân đã được tiếp đón bằng hồ sơ ${todayRecord.maHs || `#${todayRecord.id}`} vào ngày ${toDisplayDate(todayRecord.ngayTao)} lúc ${toDisplayTime(todayRecord.ngayTao)}, tại ${areaName}${counterName ? ` - ${counterName}` : ""}. Hệ thống đã nạp hồ sơ hiện có và không cho tạo hồ sơ mới.`,
+              ? <>Bệnh nhân đã được tiếp đón bằng hồ sơ {recordDetail}. Khu hiện tại không được tiếp đón. Vui lòng hủy tiếp đón tại khu cũ trước.</>
+              : <>Bệnh nhân đã được tiếp đón bằng hồ sơ {recordDetail}. Hệ thống đã nạp hồ sơ hiện có và không cho tạo hồ sơ mới.</>,
           });
         } else {
           const status = normalizeStatus(todayRecord.trangThai);
@@ -1248,7 +1213,8 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
     setErrors({});
     setNotice({ type: "", text: "" });
     if (demoIntake) {
-      toast.success("Đã điền bệnh nhân mẫu. Bấm Lưu tiếp đón & chọn phòng khám để tiếp tục.", {
+      const demoCase = demoIntake.demoCase;
+      toast.success(demoCase ? `${demoCase.title}: ${demoCase.expect}` : "Đã điền bệnh nhân mẫu. Bấm Lưu tiếp đón & chọn phòng khám để tiếp tục.", {
         containerId: "app-global",
         position: "bottom-right",
         toastId: "reception-demo-filled",
@@ -1258,14 +1224,19 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
   };
 
   const canFillDemo = canAdd && !viewTarget && !selectedEncounter && !linkedAppointment && !saving;
-  const handleFormReset = (action) => {
+  const buildDemoIntake = () => {
+    const demoCase = demoCaseRef.current || RECEPTION_CASES[0];
+    return { ...createDemoIntake(demoCase.id), demoCase };
+  };
+  const handleFormReset = (action, demoCase = null) => {
+    if (demoCase) demoCaseRef.current = demoCase;
     if (action === "demo" && !canFillDemo) return;
     const hasDirty = JSON.stringify(form) !== JSON.stringify(getEmptyFormForCurrentCounter()) || JSON.stringify(vital) !== JSON.stringify(EMPTY_VITAL);
     if (hasDirty) {
       setFormResetAction(action);
       return;
     }
-    resetForm(action === "demo" ? createDemoIntake() : null);
+    resetForm(action === "demo" ? buildDemoIntake() : null);
   };
 
   const saveFlow = async () => {
@@ -1894,15 +1865,13 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
                   Làm trống form
                 </button>
                 {!viewTarget && canAdd && (
-                  <button
-                    type="button"
-                    onClick={() => handleFormReset("demo")}
+                  <DemoCaseMenu
+                    label="Tạo bệnh nhân mẫu"
+                    cases={RECEPTION_CASES}
+                    onPick={(demoCase) => handleFormReset("demo", demoCase)}
                     disabled={!canFillDemo}
-                    className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1 text-sm font-semibold text-violet-700 hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    <Shuffle size={14} aria-hidden="true" />
-                    Tạo bệnh nhân mẫu
-                  </button>
+                    compact
+                  />
                 )}
                 <button
                   type="button"
@@ -2159,7 +2128,7 @@ export default function TiepDon({ viewMode = "full", initialTab = "today" }) {
             onConfirm={() => {
               setFormResetAction("");
               if (formResetAction !== "demo" || canFillDemo) {
-                resetForm(formResetAction === "demo" ? createDemoIntake() : null);
+                resetForm(formResetAction === "demo" ? buildDemoIntake() : null);
               }
             }}
           />
@@ -2645,18 +2614,18 @@ function ConfirmModal({ title, content, onCancel, onConfirm, confirmText = "Xác
 function InfoModal({ title, content, onClose }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 px-4 backdrop-blur-[2px] animate-fadeIn">
-      <div className="w-full max-w-md rounded-2xl border border-amber-100 bg-white p-5 shadow-2xl animate-fadeSlide">
-        <div className="flex items-start gap-3">
-          <div className="rounded-xl bg-amber-100 p-2 text-amber-600">
-            <AlertCircle size={18} />
+      <div role="alertdialog" aria-labelledby="tiep-don-info-title" className="w-full max-w-2xl rounded-3xl border border-amber-200 bg-white p-8 shadow-2xl animate-fadeSlide">
+        <div className="flex items-start gap-5">
+          <div className="rounded-2xl bg-amber-100 p-3 text-amber-600">
+            <AlertCircle size={32} />
           </div>
           <div className="min-w-0 flex-1">
-            <h3 className="text-lg font-bold text-slate-800">{title}</h3>
-            <p className="mt-1 text-sm text-slate-600">{content}</p>
+            <h3 id="tiep-don-info-title" className="text-2xl font-bold text-slate-900">{title}</h3>
+            <p className="mt-3 text-lg leading-relaxed text-slate-700">{content}</p>
           </div>
         </div>
-        <div className="mt-5 flex justify-end border-t border-slate-100 pt-4">
-          <button type="button" onClick={onClose} className="rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-semibold text-white hover:bg-amber-600">
+        <div className="mt-7 flex justify-end border-t border-slate-100 pt-5">
+          <button type="button" autoFocus onClick={onClose} className="rounded-xl bg-amber-500 px-6 py-2.5 text-base font-semibold text-white hover:bg-amber-600">
             Đã hiểu
           </button>
         </div>

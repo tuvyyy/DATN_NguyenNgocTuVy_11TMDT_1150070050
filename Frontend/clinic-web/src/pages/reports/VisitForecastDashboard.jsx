@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Activity, ArrowRight, BarChart3, CalendarDays, Check, ChevronRight, Database, Download, Info, RefreshCw, TrendingUp } from "lucide-react";
 import SelectField from "../../components/ui/SelectField";
+import DemoCaseMenu from "../../components/DemoCaseMenu";
+import { FORECAST_CASES } from "../../utils/demoFill";
 import { CountList, Disclosure, SeriesChart, count, monthName, signedCount } from "./VisitReportCharts";
 import { forecastScale, roundedForecast } from "./forecastLevels";
 
@@ -223,8 +225,8 @@ function AnalysisView({ report }) {
   </>;
 }
 
-export default function VisitForecastDashboard({ report, filters, usedFilters, update, loading, exporting, error, refresh, download, downloadDisabled, dirty, applying, loadExample, allMonths, setAllMonths }) {
-  const [tab, setTab] = useState("forecast");
+export default function VisitForecastDashboard({ report, filters, usedFilters, update, loading, exporting, error, refresh, download, downloadDisabled, dirty, applying, loadExample, view, runCase, allMonths, setAllMonths }) {
+  const [tab, setTab] = useState(view.tab);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const id = useId();
   const scrollRef = useRef(null);
@@ -232,6 +234,8 @@ export default function VisitForecastDashboard({ report, filters, usedFilters, u
   const tabs = [["forecast", "Dự báo lượt khám", TrendingUp], ["evaluation", "Đánh giá mô hình", Activity], ["analysis", "Phân tích lượt khám", BarChart3]];
   const titles = { forecast: "Kết quả dự báo", evaluation: "Kiểm tra độ sai lệch", analysis: "Phân bố lượt khám" };
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [tab]);
+  // A prepared case picks its tab; a new view object applies even when the tab name repeats.
+  useEffect(() => { setTab(view.tab); if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [view]);
   const tabKeyDown = (event, index) => {
     const offset = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
     if (!offset && event.key !== "Home" && event.key !== "End") return;
@@ -293,6 +297,7 @@ export default function VisitForecastDashboard({ report, filters, usedFilters, u
           </div>
           <div className="vr-result-actions">
             {example && <span className="vr-example-pill">Dữ liệu minh họa</span>}
+            <DemoCaseMenu label="Kịch bản dự báo" cases={FORECAST_CASES} onPick={runCase} disabled={exporting} compact />
             <button type="button" className="vr-secondary" disabled={downloadDisabled} onClick={() => download(tab === "evaluation" ? "csv" : "monthly")}>
               <Download size={15} />{exporting ? "Đang xuất…" : tab === "evaluation" ? "Tải đánh giá" : "Tải bảng tháng"}
             </button>

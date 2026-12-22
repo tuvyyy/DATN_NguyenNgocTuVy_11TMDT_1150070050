@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { exportVisitAnalytics, getVisitAnalytics } from "../../api/BaoCaoApi";
 import VisitForecastDashboard from "./VisitForecastDashboard";
+import { FORECAST_CASES, STUDY_PERIOD } from "../../utils/demoFill";
 import "./VisitAnalytics.css";
 
 const dateText = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-const initialFilters = () => {
-  const now = new Date();
-  return { fromDate: dateText(new Date(now.getFullYear(), now.getMonth() - 36, 1)), toDate: dateText(new Date(now.getFullYear(), now.getMonth(), 0)), horizon: 6, testMonths: 6, demo: false };
+// /admin/du-bao?kich-ban=ket-qua opens a prepared case directly, so the page can be ready before presenting.
+const caseFromUrl = () => {
+  const id = new URLSearchParams(window.location.search).get("kich-ban");
+  return FORECAST_CASES.find((item) => item.id === id) || null;
 };
+const sameFilters = (a, b) => Boolean(a && b) && Object.keys(a).every((key) => a[key] === b[key]);
 const filterProblem = (params) => {
   const validDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value) && value.slice(0, 4) >= "1900" && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
   if (!validDate(params.fromDate) || !validDate(params.toDate)) return "Chọn đủ ngày bắt đầu và ngày kết thúc.";
@@ -20,7 +23,9 @@ const filterProblem = (params) => {
 };
 
 export default function VisitAnalytics({ canExport }) {
-  const [initial] = useState(initialFilters);
+  const [startCase] = useState(caseFromUrl);
+  const [initial] = useState(() => ({ ...(startCase?.filters || STUDY_PERIOD) }));
+  const [view, setView] = useState({ tab: startCase?.tab || "forecast" });
   const [filters, setFilters] = useState(initial);
   const [usedFilters, setUsedFilters] = useState(null);
   const [report, setReport] = useState(null);
@@ -28,7 +33,7 @@ export default function VisitAnalytics({ canExport }) {
   const [pendingFilters, setPendingFilters] = useState(null);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
-  const [allMonths, setAllMonths] = useState(false);
+  const [allMonths, setAllMonths] = useState(Boolean(startCase));
   const requestVersion = useRef(0);
   const inFlight = useRef(null);
   const load = useCallback(async (params) => {
@@ -47,7 +52,15 @@ export default function VisitAnalytics({ canExport }) {
   const cancelPending = useCallback(() => { requestVersion.current++; inFlight.current?.abort(); inFlight.current = null; }, []);
   useEffect(() => { load({ ...initial }); return cancelPending; }, [initial, load, cancelPending]);
   const update = (key, value) => { setFilters(previous => ({ ...previous, [key]: value })); setError(""); };
-  const loadExample = () => { const example = { ...initialFilters(), demo: true }; setFilters(example); load(example); };
+  const loadExample = () => { const example = { ...STUDY_PERIOD, demo: true }; setFilters(example); load(example); };
+  // The three study-period cases share one report, so switching between them is instant.
+  const runCase = (item) => {
+    const next = { ...item.filters };
+    setFilters(next); setError(""); setAllMonths(true); setView({ tab: item.tab });
+    if (sameFilters(next, pendingFilters)) return;
+    if (!loading && report && sameFilters(next, usedFilters)) return;
+    load(next);
+  };
   const dirty = Object.keys(filters).some(key => filters[key] !== (usedFilters || initial)[key]);
   const editingDuringLoad = pendingFilters && Object.keys(filters).some(key => filters[key] !== pendingFilters[key]);
   const refresh = () => {
@@ -71,5 +84,5 @@ export default function VisitAnalytics({ canExport }) {
   const downloadDisabled = !report || !usedFilters || !canExport || exporting || loading || dirty || !!filterProblem(filters);
   return <VisitForecastDashboard report={report} filters={filters} usedFilters={usedFilters} update={update}
     loading={loading} exporting={exporting} error={error} refresh={refresh} download={download}
-    downloadDisabled={downloadDisabled} dirty={dirty} applying={loading && !editingDuringLoad} loadExample={loadExample} allMonths={allMonths} setAllMonths={setAllMonths} />;
+    downloadDisabled={downloadDisabled} dirty={dirty} applying={loading && !editingDuringLoad} loadExample={loadExample} view={view} runCase={runCase} allMonths={allMonths} setAllMonths={setAllMonths} />;
 }

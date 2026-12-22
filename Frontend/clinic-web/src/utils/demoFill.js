@@ -17,6 +17,128 @@ const toDateInput = (date) => {
 };
 
 // ======================================================
+// Reception
+// ======================================================
+
+// Existing DACN patients used by the duplicate cases. DEMO-TD-04 has no open record;
+// DEMO-SHOW-C is received today by Database/SqlScripts/2026-12-21_seed_demo_show.sql.
+const EXISTING_PATIENT = { cccd: "079091000404", phone: "0909000404", code: "DEMO-TD-04" };
+const RECEIVED_TODAY_PATIENT = { cccd: "079090000003", phone: "0900000003", code: "DEMO-SHOW-C" };
+
+export const RECEPTION_CASES = [
+  {
+    id: "moi_hop_le",
+    title: "Bệnh nhân mới, đủ thông tin",
+    expect: "Lưu được hồ sơ mới rồi chuyển sang chọn phòng khám.",
+  },
+  {
+    id: "uu_tien",
+    title: "Người cao tuổi, ưu tiên",
+    expect: "Bệnh nhân 82 tuổi, hồ sơ được đánh dấu Ưu tiên khi vào hàng chờ.",
+  },
+  {
+    id: "da_ton_tai",
+    title: "CCCD/SĐT đã có mã bệnh nhân",
+    expect: `Nhập CCCD của ${EXISTING_PATIENT.code}: báo "Bệnh nhân đã tồn tại" và nạp hồ sơ cũ, không tạo mã mới.`,
+  },
+  {
+    id: "trung_trong_ngay",
+    title: "Trùng hồ sơ trong ngày (BR01)",
+    expect: `Nhập CCCD của ${RECEIVED_TODAY_PATIENT.code}: báo đã tiếp đón trong ngày và không cho tạo hồ sơ mới.`,
+  },
+  {
+    id: "thieu_thong_tin",
+    title: "Thiếu thông tin bắt buộc",
+    expect: "Chỉ có họ tên. Bấm Lưu sẽ bị chặn và liệt kê các trường còn thiếu.",
+  },
+];
+
+const DEMO_PATIENT_NAMES = [
+  { name: "Nguyễn Minh Anh", gender: "Nữ" },
+  { name: "Trần Ngọc Mai", gender: "Nữ" },
+  { name: "Lê Hoài Phương", gender: "Nữ" },
+  { name: "Phạm Minh Khang", gender: "Nam" },
+  { name: "Võ Quốc Bảo", gender: "Nam" },
+  { name: "Đặng Đức Huy", gender: "Nam" },
+];
+const DEMO_VISIT_REASONS = ["Đau đầu nhẹ", "Ho nhẹ vài ngày", "Khám sức khỏe định kỳ", "Mỏi vai gáy"];
+
+export function createDemoIntake(caseId = "moi_hop_le", today = new Date(), random = Math.random) {
+  const randomInt = (min, max) => min + Math.floor(random() * (max - min + 1));
+  const pad = (value) => String(value).padStart(2, "0");
+
+  if (caseId === "da_ton_tai" || caseId === "trung_trong_ngay") {
+    const target = caseId === "da_ton_tai" ? EXISTING_PATIENT : RECEIVED_TODAY_PATIENT;
+    // Only the identifiers: the lookup loads the stored patient into the form.
+    return { patient: { cccd: target.cccd, so_dien_thoai: target.phone, ly_do_kham: "Khám hô hấp" }, vital: {} };
+  }
+
+  const patient = DEMO_PATIENT_NAMES[randomInt(0, DEMO_PATIENT_NAMES.length - 1)];
+  if (caseId === "thieu_thong_tin") {
+    return { patient: { ho_ten: `Mẫu - ${patient.name}` }, vital: {} };
+  }
+
+  const digits = String(randomInt(0, 9999999)).padStart(7, "0");
+  const elderly = caseId === "uu_tien";
+  const year = today.getFullYear() - (elderly ? 82 : randomInt(20, 55));
+
+  return {
+    patient: {
+      ho_ten: `Mẫu - ${patient.name}`,
+      gioi_tinh: patient.gender,
+      ngay_sinh: `${year}-${pad(randomInt(1, 12))}-${pad(randomInt(1, 28))}`,
+      cccd: `00000${digits}`,
+      so_dien_thoai: `030${digits}`,
+      email: `benhnhan.${digits}@example.invalid`,
+      ly_do_kham: elderly ? "Chóng mặt, mệt mỏi" : DEMO_VISIT_REASONS[randomInt(0, DEMO_VISIT_REASONS.length - 1)],
+      ...(elderly ? { muc_uu_tien: "Ưu tiên" } : {}),
+      ghi_chu_tiep_don: "Bệnh nhân mẫu dùng để trình diễn.",
+    },
+    vital: {
+      nhietDo: (randomInt(364, 373) / 10).toFixed(1),
+      nhipTim: String(randomInt(68, 86)),
+      spo2: String(randomInt(97, 100)),
+      huyetApTamThu: String(elderly ? randomInt(135, 145) : randomInt(110, 125)),
+      huyetApTamTruong: String(randomInt(70, 82)),
+      nhipTho: String(randomInt(15, 19)),
+      chieuCao: String(randomInt(155, 177)),
+      canNang: String(randomInt(52, 74)),
+    },
+  };
+}
+
+// ======================================================
+// Forecast
+// ======================================================
+
+// Study period used in the thesis and slides. DACN history is complete up to 10/2026;
+// later months only hold a few test visits and would distort the forecast.
+export const STUDY_PERIOD = { fromDate: "2023-11-01", toDate: "2026-10-31", horizon: 6, testMonths: 6, demo: false };
+
+export const FORECAST_CASES = [
+  {
+    id: "gio-cao-diem", tab: "analysis", filters: STUDY_PERIOD,
+    title: "Thống kê khung giờ cao điểm",
+    expect: "Kỳ 11/2023–10/2026. Xếp hạng khung giờ có nhiều lượt khám nhất.",
+  },
+  {
+    id: "ket-qua", tab: "forecast", filters: STUDY_PERIOD,
+    title: "Dự báo 6 tháng tới",
+    expect: "Đủ 36 tháng lịch sử, xu hướng tuyến tính và dự báo Holt-Winters 11/2026–04/2027.",
+  },
+  {
+    id: "danh-gia", tab: "evaluation", filters: STUDY_PERIOD,
+    title: "Đánh giá sai số mô hình",
+    expect: "Huấn luyện 30 tháng, kiểm tra 6 tháng. So Holt-Winters với cùng kỳ năm trước.",
+  },
+  {
+    id: "thieu-lich-su", tab: "forecast", filters: { ...STUDY_PERIOD, fromDate: "2025-11-01" },
+    title: "Chưa đủ lịch sử để dự báo",
+    expect: "Chỉ chọn 12 tháng: hệ thống từ chối dự báo vì cần ít nhất 30 tháng.",
+  },
+];
+
+// ======================================================
 // Exam
 // ======================================================
 

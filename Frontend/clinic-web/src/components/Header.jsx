@@ -120,6 +120,10 @@ export default function Header({ context }) {
         />
       </div>
 
+      {context?.actions && (
+        <div className="flex min-w-0 shrink items-center gap-2 lg:mr-3">{context.actions}</div>
+      )}
+
       <div className="flex items-center gap-1.5">
         <Tool label="Thông báo" active={panel === "notifications"} onClick={() => togglePanel("notifications")}>
           <FaBell />

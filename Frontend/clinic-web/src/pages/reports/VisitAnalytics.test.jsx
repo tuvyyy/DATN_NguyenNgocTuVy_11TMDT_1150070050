@@ -302,3 +302,34 @@ test("unmount aborts the outstanding report request", async () => {
   await waitFor(() => expect(getVisitAnalytics).toHaveBeenCalledTimes(1)); const signal = getVisitAnalytics.mock.calls[0][1].signal;
   unmount(); expect(signal.aborted).toBe(true);
 });
+
+const pickCase = name => {
+  fireEvent.click(screen.getByRole("button", { name: /Kịch bản dự báo/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+};
+
+test("the page opens on the study period, so prepared cases only switch tabs", async () => {
+  getVisitAnalytics.mockResolvedValue(predictedReport()); render(<VisitAnalytics canExport />); await loaded();
+  pickCase(/Dự báo 6 tháng tới/);
+  expect(getVisitAnalytics.mock.calls[0][0]).toEqual({ fromDate: "2023-11-01", toDate: "2026-10-31", horizon: 6, testMonths: 6, demo: false });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Tải bảng tháng" }).disabled).toBe(false));
+  pickCase(/Đánh giá sai số/);
+  expect(screen.getByRole("heading", { name: "Kiểm tra độ sai lệch" })).not.toBeNull();
+  await openTab("Dự báo lượt khám");
+  pickCase(/Đánh giá sai số/);
+  expect(screen.getByRole("heading", { name: "Kiểm tra độ sai lệch" })).not.toBeNull();
+  expect(getVisitAnalytics).toHaveBeenCalledTimes(1);
+  pickCase(/Chưa đủ lịch sử/);
+  await waitFor(() => expect(getVisitAnalytics.mock.calls.at(-1)[0].fromDate).toBe("2025-11-01"));
+  expect(screen.getByRole("heading", { name: "Kết quả dự báo" })).not.toBeNull();
+});
+
+test("a prepared case in the address opens directly on its tab and period", async () => {
+  window.history.pushState({}, "", "/admin/du-bao?kich-ban=danh-gia");
+  try {
+    getVisitAnalytics.mockResolvedValue(predictedReport()); render(<VisitAnalytics canExport />);
+    expect(await screen.findByText("MAE · Sai lệch trung bình")).not.toBeNull();
+    expect(getVisitAnalytics).toHaveBeenCalledTimes(1);
+    expect(getVisitAnalytics.mock.calls[0][0].toDate).toBe("2026-10-31");
+  } finally { window.history.pushState({}, "", "/"); }
+});

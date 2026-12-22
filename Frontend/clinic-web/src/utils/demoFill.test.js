@@ -3,9 +3,11 @@ import {
   createDemoCtResult,
   createDemoExam,
   createDemoIndicatorValue,
+  createDemoIntake,
   createDemoPrescription,
   createDemoPrescriptionCase,
   findDemoOrderService,
+  RECEPTION_CASES,
 } from "./demoFill";
 
 describe("demoFill", () => {
@@ -152,5 +154,33 @@ describe("demoFill", () => {
       expect(value).toBeLessThanOrEqual(5.5);
     }
     expect(createDemoIndicatorValue(null, null)).toBe("Âm tính");
+  });
+});
+
+describe("reception demo cases", () => {
+  const today = new Date(2026, 11, 21);
+
+  test("every listed case builds a form", () => {
+    RECEPTION_CASES.forEach((demoCase) => {
+      expect(createDemoIntake(demoCase.id, today).patient).toBeTruthy();
+    });
+  });
+
+  test("the elderly case is 82 years old and marked as priority", () => {
+    const { patient } = createDemoIntake("uu_tien", today);
+    expect(patient.ngay_sinh.startsWith("1944-")).toBe(true);
+    expect(patient.muc_uu_tien).toBe("Ưu tiên");
+  });
+
+  test("duplicate cases only carry the identifiers of seeded patients", () => {
+    expect(createDemoIntake("da_ton_tai", today).patient).toEqual({
+      cccd: "079091000404", so_dien_thoai: "0909000404", ly_do_kham: "Khám hô hấp",
+    });
+    expect(createDemoIntake("trung_trong_ngay", today).patient.cccd).toBe("079090000003");
+  });
+
+  test("the missing-field case leaves the required fields empty", () => {
+    const { patient } = createDemoIntake("thieu_thong_tin", today);
+    expect(Object.keys(patient)).toEqual(["ho_ten"]);
   });
 });

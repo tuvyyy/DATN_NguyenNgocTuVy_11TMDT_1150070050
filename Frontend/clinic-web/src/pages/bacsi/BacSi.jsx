@@ -425,31 +425,36 @@ function RoomWorkspace({ user, idBacSi, idPhong, permission, phongList, chooseRo
       headerContext={{
         title: `${user.hoTen || user.tenDangNhap || "Bác sĩ"} | ${phong?.tenPhong || "Đang tải phòng khám"}`,
         subtitle: phong?.khoa ? `Khoa/phòng: ${phong.khoa}` : "",
+        // Phòng làm việc nằm trên thanh header để nhường chiều cao cho phiếu khám.
+        actions: (
+          <>
+            <CtReview />
+            <label className="flex min-w-0 items-center gap-2 text-sm font-semibold text-white/90">
+              <span className="hidden whitespace-nowrap xl:inline">Phòng làm việc</span>
+              <select
+                value={idPhong || ""}
+                aria-label="Phòng làm việc"
+                title={permission.canEdit ? "Chế độ thao tác" : "Chế độ xem"}
+                onChange={(event) => chooseRoom(phongList.find((room) => room.idPhong === Number(event.target.value)))}
+                className="min-w-0 max-w-[360px] rounded-md border border-white/30 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-white/60"
+              >
+                {phongList.map((item) => (
+                  <option key={item.idPhong} value={item.idPhong}>
+                    {[item.maPhong, item.tenPhong, item.khoa].filter(Boolean).join(" - ")}
+                    {" · "}{item.idPhong === idPhong ? counts.choKham : waiting[item.idPhong] ?? "…"} chờ
+                  </option>
+                ))}
+              </select>
+            </label>
+            {!permission.canEdit && (
+              <span className="whitespace-nowrap rounded-md bg-white/15 px-2 py-1 text-xs font-bold text-white">Chế độ xem</span>
+            )}
+          </>
+        ),
       }}
     >
       <div className="flex h-full min-h-0 flex-col bg-slate-100 px-4 pb-4 pt-3">
         <div className="h-1 shrink-0 rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-emerald-500" />
-
-        <div className="mt-3 flex shrink-0 flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm">
-          <CtReview />
-          <span className="text-sm font-bold text-slate-700">Phòng làm việc</span>
-          <select
-            value={idPhong || ""}
-            aria-label="Phòng làm việc"
-            onChange={(event) => chooseRoom(phongList.find((room) => room.idPhong === Number(event.target.value)))}
-            className="min-w-[220px] rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100"
-          >
-            {phongList.map((item) => (
-              <option key={item.idPhong} value={item.idPhong}>
-                {[item.maPhong, item.tenPhong, item.khoa].filter(Boolean).join(" - ")}
-                {" · "}{item.idPhong === idPhong ? counts.choKham : waiting[item.idPhong] ?? "…"} chờ
-              </option>
-            ))}
-          </select>
-          <span className="ml-auto rounded-md bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">
-            {permission.canEdit ? "Chế độ thao tác" : "Chế độ xem"}
-          </span>
-        </div>
 
         <div className="flex min-h-0 flex-1 gap-4 pt-3">
           <PatientList

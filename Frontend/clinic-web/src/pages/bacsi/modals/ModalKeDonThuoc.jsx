@@ -34,6 +34,46 @@ const toInt = (v, def = 0) => {
 };
 
 // ======================
+// Hộp thoại an toàn kê đơn
+// Đỏ (lỗi): chặn lưu, "Đồng ý" chỉ đóng hộp thoại.
+// Vàng (cảnh báo): "Đồng ý" xác nhận đã đọc và vẫn lưu đơn.
+// ======================
+const escapeHtml = (value) =>
+  String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const safetyList = (items, color) =>
+  `<ul style="margin:0;padding-left:1.25rem;text-align:left;line-height:1.6;font-weight:600;color:${color}">` +
+  items.map((item) => `<li>${escapeHtml(item)}</li>`).join("") +
+  "</ul>";
+
+export const showPrescriptionErrors = (errors = [], warnings = []) =>
+  Swal.fire({
+    icon: "error",
+    title: "Đơn thuốc bị chặn",
+    html:
+      safetyList(errors, "#b91c1c") +
+      (warnings.length
+        ? `<p style="margin:14px 0 6px;text-align:left;font-weight:700;color:#b45309">Cảnh báo kèm theo:</p>${safetyList(warnings, "#b45309")}`
+        : "") +
+      '<p style="margin-top:14px;color:#475569">Sửa đơn thuốc rồi lưu lại.</p>',
+    width: 640,
+    confirmButtonText: "Đồng ý",
+    confirmButtonColor: "#dc2626",
+    allowOutsideClick: false,
+  });
+
+export const showPrescriptionWarnings = (warnings = []) =>
+  Swal.fire({
+    icon: "warning",
+    title: "Cảnh báo kê đơn",
+    html: safetyList(warnings, "#b45309") + '<p style="margin-top:12px;color:#475569">Bấm Đồng ý để vẫn lưu đơn thuốc.</p>',
+    width: 460,
+    confirmButtonText: "Đồng ý",
+    confirmButtonColor: "#d97706",
+    allowOutsideClick: false,
+  });
+
+// ======================
 // Component chính
 // ======================
 export default function ModalKeDonThuoc({
@@ -342,8 +382,11 @@ export default function ModalKeDonThuoc({
     }
 
     if (duplicateIngredients.length) {
-      const first = duplicateIngredients[0];
-      toast.error(`Trùng hoạt chất: ${first.names.join(", ")}`);
+      // Show the duplicate in the same safety panel as the server checks, not only as a toast.
+      const errors = duplicateIngredients.map(({ ingredient, names }) =>
+        `Trùng hoạt chất ${ingredient}: ${names.join(" + ")}. Chỉ giữ một thuốc chứa hoạt chất này.`);
+      setCheckResult({ isSafe: false, warnings: [], errors });
+      showPrescriptionErrors(errors);
       return false;
     }
 
@@ -386,13 +429,16 @@ export default function ModalKeDonThuoc({
       const cr = resCheck?.data || { errors: [], warnings: [], isSafe: true };
       setCheckResult(cr);
 
-      if (!cr.isSafe) {
-        toast.error("Đơn thuốc chưa an toàn, xem lỗi bên dưới!");
+      if (!cr.isSafe || cr.errors?.length) {
         setChecking(false);
+        await showPrescriptionErrors(cr.errors?.length ? cr.errors : ["Đơn thuốc chưa an toàn."], cr.warnings || []);
         return;
       }
 
       setChecking(false);
+      if (cr.warnings?.length) {
+        await showPrescriptionWarnings(cr.warnings);
+      }
       setSaving(true);
 
       if (donId) {
@@ -501,9 +547,11 @@ export default function ModalKeDonThuoc({
               </label>)}
           </div>
           {duplicateIngredients.length > 0 && (
-            <div className="md:col-span-2 flex items-center gap-2 rounded-xl border border-red-200 bg-red-50/40 px-4 py-2.5 font-semibold text-red-700 text-[12px] animate-pulse">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-red-500" />
-              <span>Trùng hoạt chất: {duplicateIngredients.map((x) => x.names.join(", ")).join("; ")}</span>
+            <div role="alert" className="md:col-span-2 flex items-center gap-3 rounded-xl border-2 border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+              <AlertTriangle className="h-5 w-5 shrink-0 text-red-600" />
+              <span>
+                <b>Trùng hoạt chất:</b> {duplicateIngredients.map((x) => x.names.join(" + ")).join("; ")}. Đơn sẽ bị chặn khi kiểm tra.
+              </span>
             </div>
           )}
         </div>
@@ -724,16 +772,16 @@ export default function ModalKeDonThuoc({
         {/* CHECK RESULT / FOOTER */}
         <div className="border-t border-slate-150 px-6 py-4 flex items-center justify-between gap-4 bg-slate-50">
           {/* Panel lỗi / cảnh báo */}
-          <div className="flex-1 text-xs max-h-24 overflow-auto">
+          <div className="flex-1 text-sm max-h-40 overflow-auto" aria-live="polite">
             {checkResult && (
-              <div className="bg-white rounded-lg border border-slate-200 p-2.5 shadow-sm">
+              <div className={`rounded-xl border-2 p-3 shadow-sm ${checkResult.errors?.length ? "border-red-300 bg-red-50" : checkResult.warnings?.length ? "border-amber-300 bg-amber-50" : "border-emerald-300 bg-emerald-50"}`}>
                 {!!checkResult.errors?.length && (
                   <div className="mb-1.5">
-                    <div className="font-bold text-red-600 flex items-center gap-1">
-                      <AlertTriangle className="w-3.5 h-3.5" />
+                    <div className="font-bold text-base text-red-700 flex items-center gap-1.5">
+                      <AlertTriangle className="w-5 h-5" />
                       Lỗi an toàn:
                     </div>
-                    <ul className="list-disc pl-4 text-red-600 font-medium mt-0.5 space-y-0.5">
+                    <ul className="list-disc pl-6 text-red-700 font-semibold mt-1 space-y-0.5">
                       {checkResult.errors.map((e, idx) => (
                         <li key={idx}>{e}</li>
                       ))}
@@ -743,11 +791,11 @@ export default function ModalKeDonThuoc({
 
                 {!!checkResult.warnings?.length && (
                   <div>
-                    <div className="font-bold text-amber-600 flex items-center gap-1">
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />
+                    <div className="font-bold text-base text-amber-700 flex items-center gap-1.5">
+                      <AlertTriangle className="w-5 h-5 text-amber-600" />
                       Cảnh báo:
                     </div>
-                    <ul className="list-disc pl-4 text-amber-600 font-medium mt-0.5 space-y-0.5">
+                    <ul className="list-disc pl-6 text-amber-700 font-semibold mt-1 space-y-0.5">
                       {checkResult.warnings.map((w, idx) => (
                         <li key={idx}>{w}</li>
                       ))}

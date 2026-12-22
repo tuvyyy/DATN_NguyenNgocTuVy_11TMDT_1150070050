@@ -12,6 +12,10 @@ import { toLooseKey } from "../utils/textCodec";
 
 const PAGE_SIZE = 10;
 const roomName = (room) => room.tenPhong || room.maPhong || "Phòng khám";
+// Phòng trình diễn: doctor1 trực PK02 và dữ liệu mẫu DEMO-SHOW-A/B nằm ở phòng này,
+// nên luôn đưa lên đầu danh sách để tiếp đón chọn nhanh khi trình diễn.
+const PINNED_ROOM_CODES = ["PK02"];
+const isPinnedRoom = (room) => PINNED_ROOM_CODES.includes(String(room.maPhong || "").toUpperCase());
 const formatDate = new Intl.DateTimeFormat("vi-VN", { timeZone: "UTC" });
 const currency = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
 
@@ -109,7 +113,7 @@ function RoomAssignmentWorkspace({ encounterId }) {
       ...(room.dichVuKham || []).flatMap((service) => [service.ma, service.ten])];
     return (!department || room.khoaPhong === department) &&
       toLooseKey(terms.filter(Boolean).join(" ")).includes(searchKey);
-  });
+  }).sort((a, b) => Number(isPinnedRoom(b)) - Number(isPinnedRoom(a)));
   const totalPages = Math.max(1, Math.ceil(filteredRooms.length / PAGE_SIZE));
   const visibleRooms = filteredRooms.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
@@ -228,7 +232,12 @@ function RoomAssignmentWorkspace({ encounterId }) {
                   return (
                     <tr key={room.idPhong} className={`border-t border-slate-100 [&_td]:px-3 [&_td]:py-1.5 ${chosen ? "bg-sky-100/70" : "bg-white even:bg-slate-50/60"} ${enabled ? "cursor-pointer hover:bg-sky-50" : ""}`}
                       onClick={enabled ? () => selectRoom(room.idPhong) : undefined}>
-                      <td className="whitespace-nowrap font-semibold text-slate-700">{room.maPhong || "—"}</td>
+                      <td className="whitespace-nowrap font-semibold text-slate-700">
+                        {room.maPhong || "—"}
+                        {isPinnedRoom(room) && (
+                          <span className="ml-1.5 rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-700">Trình diễn</span>
+                        )}
+                      </td>
                       <td className="font-semibold text-slate-800">
                         <div className="flex items-start gap-1.5">
                           <Building2 size={14} className="mt-0.5 shrink-0 text-sky-700" aria-hidden="true" />
