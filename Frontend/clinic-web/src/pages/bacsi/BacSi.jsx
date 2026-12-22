@@ -500,6 +500,7 @@ function RoomWorkspace({ user, idBacSi, idPhong, permission, phongList, chooseRo
               selected={selected}
               idBacSi={idBacSi}
               idPhong={idPhong}
+              modalOpen={openKeDon || openChiDinh || Boolean(examServiceVisitId)}
               donThuoc={donThuoc}
               permission={permission}
               onOpenKeDon={handleOpenKeDon}

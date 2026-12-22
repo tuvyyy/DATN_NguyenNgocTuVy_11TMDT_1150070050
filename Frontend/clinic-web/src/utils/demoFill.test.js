@@ -85,7 +85,7 @@ describe("demoFill", () => {
 
   test("every prescription case builds the drugs its rule needs", () => {
     expect(idsOf("hop_le")).toEqual([28, 31]);
-    expect(idsOf("trung_hoat_chat")).toEqual([3, 31]);
+    expect(idsOf("trung_hoat_chat")).toEqual([10, 36]);
     expect(idsOf("tuong_tac_nang")).toEqual([14, 15]);
     expect(idsOf("tuong_tac_luu_y")).toEqual([17, 16]);
     expect(idsOf("di_ung")).toEqual([35]);
@@ -157,6 +157,24 @@ describe("demoFill", () => {
   });
 });
 
+describe("neurosurgery story", () => {
+  test("reception, order, exam and prescription all follow the headache patient", () => {
+    expect(createDemoIntake("moi_hop_le").patient.ly_do_kham).toMatch(/Đau đầu/);
+    expect(createDemoClinicalOrder("CT Scan sọ não").chanDoanChiDinh).toMatch(/Đau đầu/);
+    const exam = createDemoExam([{ id: 8, ten: "Viêm phế quản cấp" }, { id: 24, ten: "Đau nửa đầu" }, { id: 7, ten: "Viêm xoang" }]);
+    expect(exam.form).toMatchObject({ id_benh: "24", chan_doan_cuoi: "Đau nửa đầu" });
+    expect(exam.form.ket_qua).toMatch(/thần kinh khu trú/);
+    const items = createDemoPrescription([
+      { id: 25, ten: "Paracetamol-Codein", hamLuong: "500 mg + 30 mg", donVi: "Viên" },
+      { id: 8, ten: "Paracetamol", hamLuong: "500 mg", donVi: "Viên" },
+      { id: 28, ten: "Cetirizine 10mg", donVi: "Viên" },
+      { id: 31, ten: "Vitamin C 500mg", donVi: "Viên" },
+      { id: 32, ten: "Vitamin B1-B6-B12", hamLuong: "10 mg + 5 mg + 5 µg", donVi: "Viên" },
+    ]).items;
+    expect(items.map((item) => item.row.id)).toEqual([8, 32]);
+  });
+});
+
 describe("reception demo cases", () => {
   const today = new Date(2026, 11, 21);
 
@@ -174,7 +192,7 @@ describe("reception demo cases", () => {
 
   test("duplicate cases only carry the identifiers of seeded patients", () => {
     expect(createDemoIntake("da_ton_tai", today).patient).toEqual({
-      cccd: "079091000404", so_dien_thoai: "0909000404", ly_do_kham: "Khám hô hấp",
+      cccd: "079091000404", so_dien_thoai: "0909000404", ly_do_kham: "Đau đầu kéo dài, kèm buồn nôn",
     });
     expect(createDemoIntake("trung_trong_ngay", today).patient.cccd).toBe("079090000003");
   });

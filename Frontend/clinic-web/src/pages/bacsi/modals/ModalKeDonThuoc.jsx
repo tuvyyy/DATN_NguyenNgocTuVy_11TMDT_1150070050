@@ -419,12 +419,15 @@ export default function ModalKeDonThuoc({
     return true;
   };
 
+  // An alert that is already closing must not swallow the shortcut.
+  const alertOpen = () => Swal.isVisible() && !Swal.getPopup()?.classList.contains("swal2-hide");
+
   // The confirm button is labelled F4.
   useEffect(() => {
     const onKeyDown = (event) => {
       if (event.key !== "F4" || event.altKey || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
-      if (!event.repeat && !saving && !checking && !Swal.isVisible()) handleSubmit();
+      if (!event.repeat && !saving && !checking && !alertOpen()) handleSubmit();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

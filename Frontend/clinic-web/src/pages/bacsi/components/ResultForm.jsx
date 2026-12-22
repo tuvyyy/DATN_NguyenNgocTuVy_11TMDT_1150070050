@@ -262,6 +262,7 @@ export default function ResultForm({
   onReloadSelected,
   idBacSi,
   permission,
+  modalOpen = false,
 }) {
   const [activeTab, setActiveTab] = useState("kham");
   const [form, setForm] = useState({
@@ -1304,6 +1305,14 @@ export default function ResultForm({
     const handleShortcut = (event) => {
       if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
 
+      if (event.key !== "F1" && event.key !== "F2") return;
+      // Form kê đơn/chỉ định còn mở thì chưa được ký hay kết luận, tránh mất nội dung chưa lưu.
+      if (modalOpen || openKeDon || editingThuoc) {
+        event.preventDefault();
+        toast.warning("Lưu hoặc đóng form đang mở trước khi ký và kết luận.", { toastId: "close-form-first" });
+        return;
+      }
+
       if (event.key === "F1") {
         event.preventDefault();
         setActiveTab("ketluan");
@@ -1440,7 +1449,9 @@ export default function ResultForm({
                     idLanKham: selected.id,
                     idBenhNhan: selected.idBenhNhan,
                     idBacSi: selected.bacSi?.id || idBacSi,
-                    clinicalContext: { ...selected, idBenhHienTai: form.id_benh || selected?.idBenh || selected?.benh?.id || null },
+                    // Chẩn đoán đang nhập, kể cả khi chưa lưu kết luận.
+                    clinicalContext: { ...selected, chanDoanCuoi: form.chan_doan_cuoi || selected?.chanDoanCuoi,
+                      benh: benhOptions.find((benh) => String(benh.id) === String(form.id_benh)) || selected?.benh, idBenhHienTai: form.id_benh || selected?.idBenh || selected?.benh?.id || null },
                   });
                   setOpenKeDon(true);
                 }}

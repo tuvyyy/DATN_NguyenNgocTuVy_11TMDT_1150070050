@@ -12,7 +12,7 @@ JOIN dbo.quay_tiep_don q ON q.id_khu_tiep_don=p.id_khu_tiep_don AND q.hoat_dong=
 WHERE b.id_bac_si=5 AND p.hoat_dong=1 ORDER BY p.id,q.id;
 SELECT TOP (1) @ct=d.id,@price=g.don_gia FROM dbo.dvkt d
 JOIN dbo.dvkt_gia g ON g.id_dvkt=d.id
-WHERE d.ma_dvkt='CDHA-CT-NGUC' AND d.hoat_dong=1 AND g.tu_ngay<=@now
+WHERE d.ma_dvkt='CDHA-CT-SO' AND d.hoat_dong=1 AND g.tu_ngay<=@now
 AND (g.den_ngay IS NULL OR g.den_ngay>=CAST(@now AS date)) ORDER BY g.tu_ngay DESC,g.id DESC;
 -- Kỹ thuật viên của ca B là doctor1, đúng tài khoản của nút đăng nhập nhanh "Kỹ thuật viên".
 SELECT TOP (1) @tech=n.id,@techName=n.ho_ten FROM dbo.nguoi_dung n
@@ -24,7 +24,7 @@ IF @room IS NULL OR @price IS NULL OR @tech IS NULL
 -- Để các mốc tăng dần và cùng ngày ngay cả khi chạy sát nửa đêm.
 DECLARE @midnight datetime=CONVERT(date,@now), @start datetime=DATEADD(minute,-4,@now);
 IF @start<@midnight SET @start=@midnight;
-DECLARE @reason nvarchar(100)=N'Khám hô hấp';
+DECLARE @reason nvarchar(100)=N'Đau đầu kéo dài, kèm buồn nôn';
 DECLARE @cases TABLE(
     code varchar(30) PRIMARY KEY, state varchar(20), patient bigint, record bigint,
     phone char(10) UNIQUE, identityNo char(12) UNIQUE, street nvarchar(100)
@@ -45,7 +45,7 @@ UPDATE s SET patient=b.id FROM @cases s JOIN dbo.benh_nhan b ON b.ma_bn=s.code;
 -- 1: ca B vào thẳng màn hình bác sĩ (CT đã xác nhận và gửi, nội dung khám điền sẵn), demo chỉ cần một vai.
 -- 0: ca B dừng ở bước chờ bác sĩ đọc CT xác nhận, dùng khi muốn trình diễn đủ các vai.
 DECLARE @bReady bit=1;
-DECLARE @bDisease bigint=(SELECT TOP(1) id FROM dbo.benh WHERE ten=N'Viêm phế quản cấp' ORDER BY id);
+DECLARE @bDisease bigint=(SELECT TOP(1) id FROM dbo.benh WHERE ten=N'Đau nửa đầu' ORDER BY id);
 IF @bReady=1 AND @bDisease IS NULL THROW 51012,'Missing sample disease',1;
 DECLARE @penicillin bigint=(SELECT id FROM dbo.thuoc WHERE ten=N'Penicillin' AND hoat_dong=1);
 IF @penicillin IS NULL THROW 51007,'Missing active Penicillin',1;
@@ -167,7 +167,7 @@ SELECT @patient=patient,@visit=l.id FROM @cases s JOIN dbo.lan_kham l ON l.id_ho
 IF NOT EXISTS(SELECT 1 FROM dbo.chi_dinh_dvkt WHERE id_lan_kham=@visit AND id_dvkt=@ct)
     INSERT dbo.chi_dinh_dvkt(id_lan_kham,id_dvkt) VALUES(@visit,@ct);
 UPDATE dbo.chi_dinh_dvkt SET @orderId=id,so_luong=1,trang_thai='done',created_at=@now,
-    bac_si_chi_dinh_id=5,chan_doan_chi_dinh=N'Ho kéo dài',ghi_chu=N'Khảo sát nhu mô phổi',
+    bac_si_chi_dinh_id=5,chan_doan_chi_dinh=N'Đau đầu kéo dài, loại trừ tổn thương nội sọ',ghi_chu=N'Chụp CT sọ não không tiêm thuốc cản quang',
     id_nguoi_thuc_hien=@tech,nhan_luc=@now,hoan_thanh_luc=@now,
     bac_si_da_doc_ket_qua=0,bac_si_doc_ket_qua_luc=NULL,id_bac_si_doc_ket_qua=NULL
 WHERE id_lan_kham=@visit AND id_dvkt=@ct;
@@ -182,14 +182,14 @@ WHERE ma_hd='DEMO-SHOW-B' AND id_benh_nhan=@patient AND id_lan_kham=@visit;
 IF @bill IS NULL THROW 51005,'Invoice code collision',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.chi_tiet_hoa_don WHERE id_hoa_don=@bill AND loai_tham_chieu='DVKT' AND id_tham_chieu=@ct)
     INSERT dbo.chi_tiet_hoa_don(id_hoa_don,loai_tham_chieu,id_tham_chieu) VALUES(@bill,'DVKT',@ct);
-UPDATE dbo.chi_tiet_hoa_don SET mo_ta=N'CT ngực',so_luong=1,don_gia=@price,thanh_tien=@price,thue_vat=0
+UPDATE dbo.chi_tiet_hoa_don SET mo_ta=N'CT sọ não',so_luong=1,don_gia=@price,thanh_tien=@price,thue_vat=0
 WHERE id_hoa_don=@bill AND loai_tham_chieu='DVKT' AND id_tham_chieu=@ct;
 
 IF NOT EXISTS(SELECT 1 FROM dbo.dvkt_ket_qua WHERE id_chi_dinh_dvkt=@orderId)
     INSERT dbo.dvkt_ket_qua(id_chi_dinh_dvkt) VALUES(@orderId);
 UPDATE dbo.dvkt_ket_qua SET mau_ket_qua='CT',trang_thai='approved',bac_si_doc_id=6,xac_nhan_luc=NULL,
     nguoi_thuc_hien=@techName,nguoi_nhap_id=@tech,nhap_luc=@now,thoi_gian_thuc_hien=@now,lan_chup=1,
-    ket_qua_text=N'Mẫu trình diễn: hai phổi thông khí đều.',ket_luan_ct=N'Chưa thấy tổn thương khu trú.',
+    ket_qua_text=N'Mẫu trình diễn: nhu mô não không thấy vùng tăng hay giảm tỷ trọng bất thường. Đường giữa không di lệch.',ket_luan_ct=N'Không thấy hình ảnh xuất huyết hay khối choán chỗ nội sọ.',
     di_ung_ct=N'Penicillin (nổi mề đay)',dan_do_ct=N'Mang kết quả về phòng khám.'
 WHERE id_chi_dinh_dvkt=@orderId;
 IF @@ROWCOUNT<>1 THROW 51006,'Ambiguous CT result',1;
@@ -198,9 +198,9 @@ BEGIN
     UPDATE dbo.dvkt_ket_qua SET trang_thai='sent',xac_nhan_luc=@now,
         file_url=N'/api/pdf/dvkt/'+CAST(@orderId AS nvarchar(20)) WHERE id_chi_dinh_dvkt=@orderId;
     UPDATE dbo.chi_dinh_dvkt SET trang_thai='sent' WHERE id=@orderId;
-    UPDATE dbo.lan_kham SET chan_doan_so_bo=N'Theo dõi viêm phế quản cấp',id_benh=@bDisease,
-        chan_doan_cuoi=N'Viêm phế quản cấp',huong_xu_tri=N'Cho về',
-        ket_qua_kham=N'Ho kéo dài, không sốt, không khó thở. Phổi thông khí đều, không ran.' WHERE id=@visit;
+    UPDATE dbo.lan_kham SET chan_doan_so_bo=N'Đau đầu chưa rõ nguyên nhân',id_benh=@bDisease,
+        chan_doan_cuoi=N'Đau nửa đầu',huong_xu_tri=N'Cho về',
+        ket_qua_kham=N'Đau đầu từng cơn, kèm buồn nôn. Tỉnh, tiếp xúc tốt. Không dấu thần kinh khu trú. Cổ mềm.' WHERE id=@visit;
 END;
 COMMIT;
 SELECT code,patient,record,h.trang_thai,l.id AS visit,l.id_phong FROM @cases s

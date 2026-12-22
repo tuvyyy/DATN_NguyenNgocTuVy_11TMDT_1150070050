@@ -61,8 +61,8 @@ const DEMO_PATIENT_NAMES = [
   { name: "Võ Quốc Bảo", gender: "Nam" },
   { name: "Đặng Đức Huy", gender: "Nam" },
 ];
-// Same story through every role: cough, then chest CT, then bronchitis.
-const DEMO_VISIT_REASON = "Ho kéo dài, tức ngực nhẹ";
+// The demo room is neurosurgery, so every role tells the same story: headache, then head CT, then migraine.
+const DEMO_VISIT_REASON = "Đau đầu kéo dài, kèm buồn nôn";
 
 export function createDemoIntake(caseId = "moi_hop_le", today = new Date(), random = Math.random) {
   const randomInt = (min, max) => min + Math.floor(random() * (max - min + 1));
@@ -71,7 +71,7 @@ export function createDemoIntake(caseId = "moi_hop_le", today = new Date(), rand
   if (caseId === "da_ton_tai" || caseId === "trung_trong_ngay") {
     const target = caseId === "da_ton_tai" ? EXISTING_PATIENT : RECEIVED_TODAY_PATIENT;
     // Only the identifiers: the lookup loads the stored patient into the form.
-    return { patient: { cccd: target.cccd, so_dien_thoai: target.phone, ly_do_kham: "Khám hô hấp" }, vital: {} };
+    return { patient: { cccd: target.cccd, so_dien_thoai: target.phone, ly_do_kham: DEMO_VISIT_REASON }, vital: {} };
   }
 
   const patient = DEMO_PATIENT_NAMES[randomInt(0, DEMO_PATIENT_NAMES.length - 1)];
@@ -144,7 +144,7 @@ export const FORECAST_CASES = [
 // ======================================================
 
 export const EXAM_CASES = [
-  { id: "cho_ve", title: "Viêm phế quản, cho về", expect: "Đủ thông tin bắt buộc. Lưu kết luận bình thường." },
+  { id: "cho_ve", title: "Đau nửa đầu, cho về", expect: "Đủ thông tin bắt buộc. Lưu kết luận bình thường." },
   {
     id: "loet_da_day",
     title: "Loét dạ dày tá tràng",
@@ -156,12 +156,6 @@ export const EXAM_CASES = [
 
 // Diagnosis templates keyed by words found in the disease name.
 const EXAM_TEMPLATES = [
-  {
-    keys: ["viem phe quan"],
-    soBo: "Ho kéo dài, theo dõi viêm phế quản",
-    ketQua: "Ho có đờm trắng, không khó thở. Phổi thông khí đều, vài ran phế quản. Tim đều.",
-    loiDan: "Uống nhiều nước ấm, tránh khói bụi. Đến ngay cơ sở y tế nếu sốt cao hoặc khó thở.",
-  },
   {
     keys: ["viem hong", "viem amidan", "hong"],
     soBo: "Theo dõi viêm họng cấp",
@@ -177,7 +171,7 @@ const EXAM_TEMPLATES = [
   {
     keys: ["dau dau", "dau nua dau", "than kinh"],
     soBo: "Đau đầu chưa rõ nguyên nhân",
-    ketQua: "Tỉnh, tiếp xúc tốt. Không dấu thần kinh khu trú. Cổ mềm.",
+    ketQua: "Đau đầu từng cơn, kèm buồn nôn. Tỉnh, tiếp xúc tốt. Không dấu thần kinh khu trú. Cổ mềm.",
     loiDan: "Ngủ đủ giấc, hạn chế màn hình. Đến ngay cơ sở y tế nếu đau đầu dữ dội, nôn ói hoặc yếu liệt.",
   },
   {
@@ -204,8 +198,8 @@ const PREFERRED_DISEASES = ["viem hong", "viem xoang", "viem tai giua", "di ung"
 
 function chooseDisease(options, caseId) {
   if (caseId === "loet_da_day") return options.find((item) => normalize(item.ten).includes("loet da day")) || null;
-  const bronchitis = options.find((item) => normalize(item.ten).includes("viem phe quan"));
-  if (bronchitis) return bronchitis;
+  const migraine = options.find((item) => normalize(item.ten).includes("dau nua dau"));
+  if (migraine) return migraine;
   const preferred = options.filter((item) => PREFERRED_DISEASES.some((key) => normalize(item.ten).includes(key)));
   if (preferred.length) return pick(preferred);
   return options.length ? pick(options) : null;
@@ -269,6 +263,8 @@ function isExpired(drug, today) {
 const dose = (sang, trua, chieu, toi, cachDung = "Uống sau ăn") => ({ sang, trua, chieu, toi, khuya: 0, cachDung });
 
 // A drug slot matches when every token is in the name and no excluded token is.
+const PARACETAMOL = { match: ["paracetamol"], ingredient: "Paracetamol", dose: dose(1, 1, 0, 1) };
+const VITAMIN_B = { match: ["vitamin b1"], ingredient: "Thiamine + Pyridoxine + Cyanocobalamin", dose: dose(1, 0, 0, 0) };
 const CETIRIZINE = { match: ["cetirizine"], ingredient: "Cetirizine", dose: dose(0, 0, 0, 1, "Uống buổi tối") };
 const LORATADINE = { match: ["loratadine"], ingredient: "Loratadine", dose: dose(0, 0, 0, 1, "Uống buổi tối") };
 const VITAMIN_C_500 = { match: ["vitamin c", "500"], ingredient: "Acid ascorbic", dose: dose(1, 0, 0, 0) };
@@ -281,15 +277,15 @@ export const PRESCRIPTION_CASES = [
     id: "hop_le",
     title: "Đơn hợp lệ, không trùng thuốc",
     expect: "Hai thuốc khác hoạt chất, không tương tác. Kiểm tra an toàn đạt và lưu được.",
-    variants: [[CETIRIZINE, VITAMIN_C_500], [CETIRIZINE, VITAMIN_C], [LORATADINE, VITAMIN_C]],
+    variants: [[PARACETAMOL, VITAMIN_B], [CETIRIZINE, VITAMIN_C_500], [CETIRIZINE, VITAMIN_C], [LORATADINE, VITAMIN_C]],
   },
   {
     id: "trung_hoat_chat",
     title: "Trùng hoạt chất",
-    expect: "Vitamin C 100mg và 500mg cùng hoạt chất. Hệ thống chặn, không cho lưu.",
+    expect: "Ibuprofen 400mg và 200mg cùng hoạt chất. Hệ thống chặn, không cho lưu.",
     variants: [
-      [VITAMIN_C_100, VITAMIN_C_500],
       [IBUPROFEN_400, { match: ["ibuprofen"], exclude: ["400"], ingredient: "Ibuprofen", dose: dose(0, 0, 0, 1) }],
+      [VITAMIN_C_100, VITAMIN_C_500],
     ],
   },
   {
@@ -401,8 +397,8 @@ export function createDemoPrescription(drugList = []) {
 // ======================================================
 
 export const ORDER_CASES = [
-  { id: "ct_nguc", title: "CT ngực", expect: "Đủ chẩn đoán và yêu cầu. KTV chỉ thấy chỉ định sau khi thu ngân thu tiền." },
   { id: "ct_so_nao", title: "CT sọ não", expect: "Đủ chẩn đoán và yêu cầu. Kết quả cần bác sĩ đọc CT xác nhận." },
+  { id: "ct_nguc", title: "CT ngực", expect: "Đủ chẩn đoán và yêu cầu. KTV chỉ thấy chỉ định sau khi thu ngân thu tiền." },
   { id: "xet_nghiem", title: "Xét nghiệm máu tổng quát", expect: "Dịch vụ không phải CT. KTV nhập chỉ số, hệ thống tự đánh giá." },
   { id: "ct_thieu", title: "CT thiếu chẩn đoán chỉ định", expect: "Bấm lưu bị chặn: CT bắt buộc có chẩn đoán và yêu cầu kiểm tra." },
 ];
@@ -411,7 +407,7 @@ const ORDER_SERVICE_CODES = {
   ct_nguc: [/^CDHA-CT-NGUC/i, /^CDHA-CT-/i],
   ct_so_nao: [/^CDHA-CT-SO/i, /^CDHA-CT-/i],
   xet_nghiem: [/^XN-MAU-TONGQUAT/i, /^XN-/i],
-  ct_thieu: [/^CDHA-CT-NGUC/i, /^CDHA-CT-/i],
+  ct_thieu: [/^CDHA-CT-SO/i, /^CDHA-CT-/i],
 };
 
 export function findDemoOrderService(services = [], caseId = "ct_nguc") {
@@ -425,7 +421,7 @@ export function findDemoOrderService(services = [], caseId = "ct_nguc") {
 export function createDemoClinicalOrder(serviceName = "", caseId = "") {
   const name = normalize(serviceName);
   if (caseId === "xet_nghiem" || name.includes("xet nghiem")) {
-    return { chanDoanChiDinh: "Sốt 3 ngày, theo dõi nhiễm trùng", ghiChu: "Lấy máu tĩnh mạch, đánh giá công thức bạch cầu" };
+    return { chanDoanChiDinh: "Đau đầu kéo dài, tìm nguyên nhân thiếu máu", ghiChu: "Lấy máu tĩnh mạch, đánh giá hồng cầu và hemoglobin" };
   }
   const isChest = name.includes("nguc");
   const order = {
