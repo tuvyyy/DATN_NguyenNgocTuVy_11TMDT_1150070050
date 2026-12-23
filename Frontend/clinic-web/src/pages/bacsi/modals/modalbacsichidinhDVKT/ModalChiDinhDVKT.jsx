@@ -91,26 +91,6 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi, ch
     setSelected(selected.map((x) => (x.id === id ? { ...x, soLuong: sl >= 1 ? sl : 1 } : x)));
   }
 
-  function openPdfBlob(blob, targetWindow) {
-    const url = URL.createObjectURL(blob);
-    if (targetWindow && !targetWindow.closed) {
-      targetWindow.location.href = url;
-    } else {
-      window.open(url, "_blank", "noopener");
-    }
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  }
-
-  function openPrintPlaceholder() {
-    const win = window.open("", "_blank");
-    if (!win) return null;
-
-    win.document.title = "Đang tạo phiếu chỉ định";
-    win.document.body.innerHTML =
-      "<div style='font-family:Arial,sans-serif;padding:24px;color:#0f172a'>Đang tạo phiếu chỉ định cho bệnh nhân...</div>";
-    return win;
-  }
-
   async function handleSubmit() {
     if (selected.length === 0) {
       alert("Chưa chọn DVKT nào");
@@ -130,9 +110,6 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi, ch
       return;
     }
     setLoading(true);
-    // The printed slip opens a new tab; skip it while presenting (it can be reprinted from the visit).
-    const presenting = isDemoFlow();
-    const printWindow = presenting ? null : openPrintPlaceholder();
 
     try {
       const createdIds = [];
@@ -150,7 +127,6 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi, ch
 
         if (!res?.ok) {
           const msg = res?.message || res?.data?.message || res?.data?.error || "Không thể chỉ định DVKT.";
-          if (printWindow && !printWindow.closed) printWindow.close();
           alert(msg);
           return;
         }
@@ -159,13 +135,7 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi, ch
         if (createdId) createdIds.push(createdId);
       }
 
-      if (createdIds.length > 0 && !presenting) {
-        const pdf = await BacSiApi.exportPhieuChiDinhXetNghiemPDF(idLanKham, createdIds);
-        openPdfBlob(pdf, printWindow);
-      } else if (printWindow && !printWindow.closed) {
-        printWindow.close();
-      }
-
+      // The exam screen then opens the order slip and the exam form, ready to print.
       onClose(true, { chiDinhIds: createdIds });
       if (createdIds.length) {
         const orders = selected.map((dv, index) => ({ id: createdIds[index], name: dv.tenDvkt, ct: isCt(dv) }));
@@ -173,8 +143,6 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi, ch
       }
     } catch (err) {
       console.error("[ModalChiDinhDVKT] Lỗi handleSubmit()", err);
-      if (printWindow && !printWindow.closed) printWindow.close();
-
       const msg = err?.response?.data?.message || err?.response?.data || err?.message || "Có lỗi khi gửi chỉ định DVKT";
       alert(msg);
     } finally {

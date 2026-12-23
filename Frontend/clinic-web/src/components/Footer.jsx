@@ -1,12 +1,27 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+
+const formatNow = (date) => new Intl.DateTimeFormat("vi-VN", {
+  weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
+}).format(date);
 
 export default function Footer() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 15000);
+    return () => clearInterval(timer);
+  }, []);
+
   return (
-    <footer className="w-full bg-[#0077b6] text-white py-2.5 mt-4 border-t border-white/10 shadow-inner overflow-hidden select-none">
-      {/* eslint-disable-next-line jsx-a11y/no-distracting-elements */}
-      <marquee behavior="scroll" direction="left" scrollamount="5" className="text-xs font-semibold tracking-wide">
-        Phòng khám đa khoa TIUV
-      </marquee>
+    <footer className="flex w-full items-center justify-between gap-6 whitespace-nowrap bg-[#0077b6] px-6 py-2 text-xs text-white">
+      <p className="truncate">
+        <b className="text-sm">Phòng khám đa khoa TIUV</b>
+        <span className="ml-3 hidden sm:inline">Hệ thống quản lý khám chữa bệnh</span>
+      </p>
+      <p className="hidden lg:block">Tiếp đón, khám bệnh, cận lâm sàng, thu ngân và báo cáo</p>
+      <p className="shrink-0">
+        <time dateTime={now.toISOString()}>{formatNow(now)}</time>
+        <span className="ml-3 hidden md:inline">© {now.getFullYear()} TIUV</span>
+      </p>
     </footer>
   );
 }

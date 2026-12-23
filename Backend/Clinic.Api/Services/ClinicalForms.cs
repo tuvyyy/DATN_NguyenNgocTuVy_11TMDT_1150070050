@@ -12,6 +12,8 @@ namespace Clinic.Api.Services;
 
 public static class FormRules
 {
+    /// <summary>Loại giấy của phiếu khám bệnh: bác sĩ ký trước kết luận, không phải giấy kết luận.</summary>
+    public const string InitialExamPaper="PHIEU_KHAM";
     public static bool Concluded(LanKham v)=>v.TrangThai is "DA_KHAM" or "DA_DONG" or "DONG" or "DA_THANH_TOAN" && v.ThoiGianKetThuc.HasValue;
     public static async Task<bool> CanPrint(DACNDbContext db,System.Security.Claims.ClaimsPrincipal user,LanKham visit)
     {

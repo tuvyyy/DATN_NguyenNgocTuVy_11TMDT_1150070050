@@ -28,6 +28,15 @@ const fmtVnd = (n) =>
       })
     : "";
 
+// ICD code with the doctor's own words; the disease name is left out when the words already say it.
+export const diagnosisLabel = (disease, text) => {
+  const words = text?.trim() || "";
+  if (!disease?.ma) return words;
+  const name = disease.ten || "";
+  if (words.toLowerCase().includes(name.toLowerCase())) return `${disease.ma} - ${words}`;
+  return [`${disease.ma} - ${name}`, words].filter(Boolean).join(". ");
+};
+
 const toInt = (v, def = 0) => {
   const n = parseInt(v, 10);
   return Number.isNaN(n) ? def : n;
@@ -485,312 +494,155 @@ export default function ModalKeDonThuoc({
   // ================================
   if (!isOpen) return null;
 
+  const field = "mt-1 block h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-950 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-100";
+  const total = selectedList.reduce((sum, it) => sum + (calcSoLuong(it) || 0) * (it.donGia || 0), 0);
+  const diagnosis = diagnosisLabel(clinicalContext?.benh, clinicalContext?.chanDoanCuoi || clinicalContext?.chanDoanSoBo) || "Chưa có";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-[2px] p-4 transition-all">
-      <div className="w-[98vw] max-w-7xl h-[92vh] bg-white rounded-2xl shadow-2xl flex flex-col border border-slate-100 overflow-hidden transition-all duration-300">
-        {/* HEADER */}
-        <div className="flex items-center justify-between px-6 py-4 bg-[#0077B6] text-white">
-          <div className="flex items-center gap-3">
-            <span className="text-base font-bold tracking-wide uppercase">
-              Chỉ định thuốc
-            </span>
-            {idBenhNhan && (
-              <span className="text-xs bg-white/20 text-white px-2.5 py-1 rounded-full font-medium">
-                Bệnh nhân ID: {idBenhNhan}
-              </span>
-            )}
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="prescription-title" className="flex h-[94vh] w-[98vw] max-w-[1500px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+        <div className="flex items-start justify-between gap-4 bg-[#0077B6] px-6 py-3 text-white">
+          <div className="min-w-0">
+            <h2 id="prescription-title" className="text-lg font-bold">Kê đơn thuốc{clinicalContext?.hoTen ? ` cho ${clinicalContext.hoTen}` : ""}</h2>
+            <p className="truncate text-sm" title={diagnosis}>Chẩn đoán: {diagnosis}</p>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-white/10 transition-colors text-white"
-          >
-            <X className="w-5 h-5" />
+          <button type="button" onClick={onClose} aria-label="Đóng" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-white/15">
+            <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* FILTER BAR */}
-        <div className="flex flex-wrap items-center gap-3 px-6 py-3 border-b border-slate-100 bg-slate-50/50">
-          <select className="h-9 text-xs border border-slate-200 hover:border-slate-300 rounded-lg px-3 bg-white text-slate-700 font-medium focus:ring-2 focus:ring-sky-100 focus:border-[#0077B6] outline-none cursor-pointer transition-all">
-            <option>Phân nhóm thuốc</option>
-          </select>
-
-          <div className="flex-1 min-w-[200px] relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              className="w-full h-9 pl-9 pr-4 text-xs border border-slate-200 hover:border-slate-300 rounded-lg focus:ring-2 focus:ring-sky-100 focus:border-[#0077B6] outline-none transition-all placeholder-slate-400 text-slate-700"
-              placeholder="Nhập mã hoặc tên thuốc..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
-
-          <div className="flex items-center gap-2 bg-[#0077B6]/5 px-3 py-1.5 rounded-lg border border-[#0077B6]/15">
-            <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Tổng tiền ước tính:</span>
-            <span className="text-sm text-[#0077B6] font-bold font-mono">
-              {fmtVnd(
-                selectedList.reduce(
-                  (s, it) =>
-                    s + (calcSoLuong(it) || 0) * (it.donGia || 0),
-                    0
-                )
-              )}
-            </span>
-          </div>
-        </div>
-
-        {/* DIAGNOSIS AND REMARKS */}
-        <div className="grid gap-4 border-b border-slate-100 bg-white px-6 py-3 text-xs md:grid-cols-[1fr_1fr]">
-          <div className="rounded-xl border border-sky-100/80 bg-sky-50/30 px-4 py-2.5 shadow-sm transition-all hover:bg-sky-50/50">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-sky-700">Chẩn đoán / ICD</div>
-            <div className="mt-1 text-[13px] font-semibold text-slate-800">
-              {clinicalContext?.benh?.ma && clinicalContext?.benh?.ten
-                ? `${clinicalContext.benh.ma} - ${clinicalContext.benh.ten}`
-                : clinicalContext?.chanDoanCuoi || clinicalContext?.chanDoanSoBo || "---"}
+        <div className="flex min-h-0 flex-1">
+          {/* Danh mục thuốc */}
+          <section aria-label="Danh mục thuốc" className="flex w-[36%] flex-col border-r border-slate-200 bg-slate-50">
+            <div className="relative p-4 pb-3">
+              <Search className="absolute left-7 top-7 h-4 w-4 text-slate-500" />
+              <input
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm text-slate-950 outline-none placeholder:text-slate-500 focus:border-sky-600 focus:ring-2 focus:ring-sky-100"
+                placeholder="Tìm tên hoặc mã thuốc"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
             </div>
-          </div>
-          <label className="block rounded-xl border border-amber-100 bg-amber-50/30 px-4 py-2.5 shadow-sm transition-all hover:bg-amber-50/50 cursor-text">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700">Lời dặn / ghi chú đơn thuốc</div>
-            <input
-              className="mt-1 h-8 w-full rounded-lg border border-amber-200/80 bg-white px-3 text-[12px] text-slate-800 outline-none focus:ring-2 focus:ring-amber-200 focus:border-amber-400 transition-all placeholder-slate-400"
-              name="ghiChuDon" value={ghiChuDon}
-              onChange={(e) => setGhiChuDon(e.target.value)}
-              placeholder="Có thể nhập đơn trắng nếu phòng không kê thuốc..."
-            />
-          </label>
-          <div className="grid gap-2 grid-cols-2 lg:grid-cols-4 md:col-span-2">
-            {[["lienHeKe","Số liên hệ (nếu khác)"],["maBaoHiem","Bảo hiểm (nếu có)"],["canNangKe","Dưới 72 tháng · kg"],["nguoiDuaTre","Họ tên người đưa trẻ"]].map(([k,label])=>
-              <label key={k} className="font-semibold text-slate-600">{label}
-                <input className="mt-1 w-full h-8 rounded-lg px-2 border border-slate-200" type={k==="canNangKe"?"number":"text"}
-                  step={k==="canNangKe"?"0.1":undefined} value={extra[k]??""} onChange={e=>setExtra({...extra,[k]:e.target.value})}/>
-              </label>)}
-          </div>
-          {duplicateIngredients.length > 0 && (
-            <div role="alert" className="md:col-span-2 flex items-center gap-3 rounded-xl border-2 border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
-              <AlertTriangle className="h-5 w-5 shrink-0 text-red-600" />
-              <span>
-                <b>Trùng hoạt chất:</b> {duplicateIngredients.map((x) => x.names.join(" + ")).join("; ")}. Đơn sẽ bị chặn khi kiểm tra.
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* BODY 2 PANEL */}
-        <div className="flex-1 flex gap-4 px-6 py-4 overflow-hidden bg-slate-50/30">
-          {/* LEFT: DANH MỤC THUỐC (40%) */}
-          <div className="w-[40%] border border-slate-200 bg-white rounded-xl shadow-sm flex flex-col overflow-hidden">
-            <div className="px-4 py-3 text-xs font-bold text-slate-700 bg-slate-50 border-b border-slate-100 flex items-center justify-between">
-              <span className="uppercase tracking-wider">Danh mục thuốc</span>
-              <span className="text-[10px] text-slate-400 font-normal">Hiển thị tối đa 500 mục</span>
-            </div>
-
-            <div className="flex-1 overflow-auto text-xs">
-              {loadingThuoc ? (
-                <div className="p-6 text-center text-slate-400 font-medium">
-                  Đang tải danh sách thuốc...
-                </div>
-              ) : (
-                <table className="min-w-full text-xs">
-                  <thead className="sticky top-0 bg-slate-50/90 backdrop-blur-sm border-b border-slate-150 z-10">
-                    <tr className="text-[10px] uppercase font-bold tracking-wider text-slate-400">
-                      <th className="w-12 px-3 py-2.5 text-center">Chọn</th>
-                      <th className="w-20 px-2 py-2.5 text-left">Mã</th>
-                      <th className="px-3 py-2.5 text-left">Tên thuốc</th>
-                      <th className="w-24 px-3 py-2.5 text-right">Đơn giá</th>
-                      <th className="w-24 px-3 py-2.5 text-right">Tồn kho</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredThuoc.map((t) => {
-                      const id = t.id || t.idThuoc || t.id_thuoc;
-                      const checked = !!selectedMap[id];
-                      return (
-                        <tr
-                          key={id}
-                          onClick={() => toggleThuoc(t)}
-                          className={`hover:bg-slate-50/80 cursor-pointer transition-colors duration-150 ${
-                            checked ? "bg-blue-50/40" : ""
-                          }`}
-                        >
-                          <td className="px-3 py-2 text-center" onClick={(e) => e.stopPropagation()}>
-                            <input
-                              type="checkbox"
-                              className="w-4 h-4 rounded border-slate-300 text-[#0077B6] focus:ring-[#0077B6]/25 focus:ring-offset-0 cursor-pointer"
-                              checked={checked}
-                              onChange={() => toggleThuoc(t)}
-                            />
-                          </td>
-                          <td className="px-2 py-2 font-mono text-[11px] text-slate-500">
-                            {t.ma || t.code}
-                          </td>
-                          <td className="px-3 py-2">
-                            <div className="font-semibold text-slate-800">
-                              {t.tenDayDu || t.ten || t.tenThuoc}
-                            </div>
-                            {t.hamLuong && (
-                              <div className="text-[10px] font-medium text-slate-400 mt-0.5">
-                                {t.hamLuong}
-                              </div>
-                            )}
-                          </td>
-                          <td className="px-3 py-2 text-right font-semibold text-slate-700">
-                            {fmtVnd(t.donGia || t.giaBan || t.price || t.don_gia)}
-                          </td>
-                          <td className="px-3 py-2 text-right">
-                            <span className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                              (t.soLuongTon || t.stock || t.so_luong_ton || 0) > 0 
-                                ? "bg-slate-100 text-slate-600" 
-                                : "bg-red-50 text-red-500"
-                            }`}>
-                              {t.soLuongTon || t.stock || t.so_luong_ton || 0}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-
-                    {!filteredThuoc.length && (
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="px-4 py-8 text-center text-slate-400 italic"
-                        >
-                          Không có thuốc phù hợp.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </div>
-
-          {/* RIGHT: ĐÃ CHỌN (60%) */}
-          <div className="w-[60%] border border-slate-200 bg-white rounded-xl shadow-sm flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-3 text-xs font-bold text-slate-700 bg-slate-50 border-b border-slate-100">
-              <span className="uppercase tracking-wider">Thuốc đã chọn</span>
-              <span className="text-[10px] text-[#0077B6] font-semibold bg-[#0077B6]/5 px-2 py-0.5 rounded border border-[#0077B6]/10">
-                Lưu ý: số lượng chính xác được xác định tại quầy thu ngân
-              </span>
-            </div>
-
-            <div className="flex-1 overflow-auto text-xs">
-              <table className="min-w-full text-xs">
-                <thead className="sticky top-0 bg-slate-50/90 backdrop-blur-sm border-b border-slate-150 z-10">
-                  <tr className="text-[10px] uppercase font-bold tracking-wider text-slate-400">
-                    <th className="w-10 px-2 py-2.5 text-center">#</th>
-                    <th className="px-3 py-2.5 text-left">Tên thuốc - Hàm lượng</th>
-                    <th className="w-18 px-1 py-2.5 text-center">Số ngày</th>
-                    <th className="px-1 py-2.5 text-center">Liều từng buổi</th>
-                    <th className="w-20 px-1 py-2.5 text-center">Đơn vị</th>
-                    <th className="w-16 px-1 py-2.5 text-center">Số lượng</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {selectedList.map((it, idx) => {
-                    const qty = calcSoLuong(it);
+            <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
+              {loadingThuoc ? <p className="p-6 text-center text-sm text-slate-600">Đang tải danh sách thuốc...</p> : (
+                <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                  {filteredThuoc.map((t) => {
+                    const id = t.id || t.idThuoc || t.id_thuoc;
+                    const checked = !!selectedMap[id];
+                    const stock = t.soLuongTon || t.stock || t.so_luong_ton || 0;
                     return (
-                      <React.Fragment key={it.idThuoc}>
-                      <tr
-                        className="hover:bg-slate-50/50 transition-colors duration-150 bg-white"
-                      >
-                        <td className="px-2 py-2 align-middle text-center font-mono text-[11px] text-slate-400">
-                          {idx + 1}
-                        </td>
-                        <td className="px-3 py-2 align-middle">
-                          <div className="font-semibold text-slate-800 leading-tight">
-                            {it.ten}
-                          </div>
-                          <div className="text-[10px] font-medium text-slate-400 mt-0.5">
-                            Mã: {it.ma} • Tồn: {it.soLuongTon}
-                          </div>
-                          {(it.hoatChat || it.loaiThuoc) && (
-                            <div className="text-[10px] text-sky-700 font-semibold mt-0.5">
-                              {it.hoatChat ? `Hoạt chất: ${it.hoatChat}` : ""}{it.hoatChat && it.loaiThuoc ? " • " : ""}{it.loaiThuoc || ""}
-                            </div>
-                          )}
-                        </td>
-
-                        <td className="px-1 py-2 align-middle text-center">
-                          <input
-                            type="number"
-                            min={1}
-                            className="w-14 h-8 text-center border border-slate-200 focus:border-[#0077B6] focus:ring-2 focus:ring-sky-100 rounded-lg text-xs font-semibold outline-none transition-all"
-                            value={it.soNgay ?? ""}
-                            onChange={(e) =>
-                              updateItemField(
-                                it.idThuoc,
-                                "soNgay",
-                                e.target.value
-                              )
-                            }
-                          />
-                        </td>
-
-                        <td className="px-1 py-2 align-middle text-center">
-                          <div className="flex gap-1">{doseTimes.map(([k,label])=>
-                            <label key={k} className="text-[10px] text-slate-600">{label}
-                              <input className="block w-10 h-8 text-center rounded-lg border" name={k} type="number" min="0" value={it[k]||""}
-                                onChange={e=>updateItemField(it.idThuoc,k,e.target.value)}/>
-                            </label>)}</div>
-                          {it.legacy && <div className="text-amber-800">{it.legacy} · Vui lòng đối chiếu</div>}
-                        </td>
-                        <td className="px-1 py-2 align-middle text-center">
-                          <input
-                            className="w-16 h-8 text-center border border-slate-200 focus:border-[#0077B6] focus:ring-2 focus:ring-sky-100 rounded-lg text-xs font-semibold outline-none transition-all"
-                            value={it.donVi || ""}
-                            onChange={(e) =>
-                              updateItemField(
-                                it.idThuoc,
-                                "donVi",
-                                e.target.value
-                              )
-                            }
-                          />
-                        </td>
-
-                        <td className="px-1 py-2 align-middle text-center font-bold text-slate-700 font-mono text-[12px]">
-                          {qty}
-                        </td>
-
-                      </tr>
-                      <tr><td colSpan={6} className="px-3 pb-3 pt-1 bg-slate-50/50">
-                        <div className="grid grid-cols-3 gap-2 text-xs text-slate-700">
-                          <label>Loại thuốc
-                            <select name="loaiTen" className="block w-full h-8 rounded-lg border px-2" value={it.loaiTen} onChange={e=>updateItemField(it.idThuoc,"loaiTen",e.target.value)}>
-                              <option value="">Chọn loại</option><option value="INN">Đơn chất</option><option value="MULTI">Phối hợp</option><option value="BIO">Sinh phẩm</option>
-                            </select>
-                          </label>
-                          {[["hoatChatKe","Hoạt chất (đơn chất)"],["hamLuongKe","Hàm lượng"],["duongDung","Đường dùng"],["cachDung","Hướng dẫn bổ sung"]].map(([k,label])=>
-                            <label key={k} className={k==="cachDung"?"col-span-2":""}>{label}
-                              <input name={k} className="block w-full h-8 border rounded-lg px-2" value={it[k]||""}
-                                onChange={e=>updateItemField(it.idThuoc,k,e.target.value)}/>
-                            </label>)}
-                        </div>
-                      </td></tr>
-                      </React.Fragment>
+                      <li key={id}>
+                        <label className={`flex cursor-pointer items-center gap-3 px-3 py-2.5 ${checked ? "bg-sky-50" : "hover:bg-slate-50"}`}>
+                          <input type="checkbox" className="h-5 w-5 shrink-0 accent-sky-700" checked={checked} onChange={() => toggleThuoc(t)} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-semibold text-slate-950">{t.tenDayDu || t.ten || t.tenThuoc}</span>
+                            <span className="block text-xs text-slate-600">{[t.ma || t.code, t.hoatChat].filter(Boolean).join(" · ")}</span>
+                          </span>
+                          <span className="shrink-0 text-right text-xs">
+                            <span className="block font-semibold text-slate-900">{fmtVnd(t.donGia || t.giaBan || t.price || t.don_gia)}</span>
+                            <span className={stock > 0 ? "text-slate-600" : "font-semibold text-red-700"}>{stock > 0 ? `Còn ${stock}` : "Hết hàng"}</span>
+                          </span>
+                        </label>
+                      </li>
                     );
                   })}
-
-                  {!selectedList.length && (
-                    <tr>
-                      <td
-                        colSpan={6}
-                        className="px-4 py-12 text-center text-slate-400 italic"
-                      >
-                        Chưa chọn thuốc nào. Hãy chọn từ danh sách bên trái.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+                  {!filteredThuoc.length && <li className="px-4 py-8 text-center text-sm text-slate-600">Không có thuốc phù hợp.</li>}
+                </ul>
+              )}
             </div>
-          </div>
+          </section>
+
+          {/* Đơn đang kê */}
+          <section aria-label="Đơn đang kê" className="min-w-0 flex-1 space-y-3 overflow-auto p-4">
+            <div className="flex items-baseline justify-between gap-3">
+              <h3 className="text-base font-bold text-slate-950">Thuốc đã chọn ({selectedList.length})</h3>
+              {total > 0 && <p className="text-sm text-slate-700">Tạm tính <b className="text-slate-950">{fmtVnd(total)}</b></p>}
+            </div>
+
+            {duplicateIngredients.length > 0 && (
+              <div role="alert" className="flex items-center gap-3 rounded-xl border-2 border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+                <AlertTriangle className="h-5 w-5 shrink-0" />
+                <span><b>Trùng hoạt chất:</b> {duplicateIngredients.map((x) => x.names.join(" + ")).join("; ")}. Đơn sẽ bị chặn khi kiểm tra.</span>
+              </div>
+            )}
+
+            {!selectedList.length && (
+              <p className="rounded-xl border border-dashed border-slate-300 px-4 py-10 text-center text-sm text-slate-600">
+                Chọn thuốc ở danh mục bên trái. Không kê thuốc thì chỉ cần ghi lời dặn.
+              </p>
+            )}
+
+            {selectedList.map((it, idx) => (
+              <article key={it.idThuoc} className="rounded-xl border border-slate-300 p-4">
+                <div className="flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <h4 className="text-base font-bold text-slate-950">{idx + 1}. {it.ten}</h4>
+                    <p className="text-xs text-slate-600">{[it.hoatChat, it.loaiThuoc, `Còn ${it.soLuongTon}`].filter(Boolean).join(" · ")}</p>
+                    {it.legacy && <p className="text-xs text-amber-800">{it.legacy}. Vui lòng đối chiếu.</p>}
+                  </div>
+                  <p className="shrink-0 text-right text-sm text-slate-700">Tổng <b className="text-lg text-slate-950">{calcSoLuong(it)}</b> {it.donVi}</p>
+                  <button type="button" onClick={() => toggleThuoc({ id: it.idThuoc })} aria-label={`Bỏ ${it.ten}`} title="Bỏ thuốc này"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-red-700 hover:bg-red-50">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="mt-3 grid grid-cols-7 gap-2">
+                  {doseTimes.map(([k, label]) => (
+                    <label key={k} className="text-xs font-medium text-slate-700">{label}
+                      <input className={`${field} px-1 text-center text-base font-semibold`} name={k} type="number" min="0" value={it[k] || ""} placeholder="0"
+                        onChange={(e) => updateItemField(it.idThuoc, k, e.target.value)} />
+                    </label>
+                  ))}
+                  <label className="text-xs font-medium text-slate-700">Số ngày
+                    <input className={`${field} px-1 text-center text-base font-semibold`} name="soNgay" type="number" min={1} max={30} value={it.soNgay ?? ""}
+                      onChange={(e) => updateItemField(it.idThuoc, "soNgay", e.target.value)} />
+                  </label>
+                  <label className="text-xs font-medium text-slate-700">Đơn vị
+                    <input className={`${field} px-1 text-center`} name="donVi" value={it.donVi || ""} onChange={(e) => updateItemField(it.idThuoc, "donVi", e.target.value)} />
+                  </label>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2 xl:grid-cols-[1fr_2fr]">
+                  {[["duongDung", "Đường dùng"], ["cachDung", "Hướng dẫn thêm"]].map(([k, label]) => (
+                    <label key={k} className="text-xs font-medium text-slate-700">{label}
+                      <input name={k} className={field} value={it[k] || ""} onChange={(e) => updateItemField(it.idThuoc, k, e.target.value)} />
+                    </label>
+                  ))}
+                </div>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  <label className="text-xs font-medium text-slate-700">Loại thuốc
+                    <select name="loaiTen" className={field} value={it.loaiTen} onChange={(e) => updateItemField(it.idThuoc, "loaiTen", e.target.value)}>
+                      <option value="">Chọn loại</option><option value="INN">Đơn chất</option><option value="MULTI">Phối hợp</option><option value="BIO">Sinh phẩm</option>
+                    </select>
+                  </label>
+                  {[["hoatChatKe", "Hoạt chất"], ["hamLuongKe", "Hàm lượng"]].map(([k, label]) => (
+                    <label key={k} className="text-xs font-medium text-slate-700">{label}
+                      <input name={k} className={field} value={it[k] || ""} onChange={(e) => updateItemField(it.idThuoc, k, e.target.value)} />
+                    </label>
+                  ))}
+                </div>
+              </article>
+            ))}
+
+            <label className="block text-sm font-semibold text-slate-800">Lời dặn
+              <input className={`${field} font-normal`} name="ghiChuDon" value={ghiChuDon} onChange={(e) => setGhiChuDon(e.target.value)} placeholder="Ví dụ: uống sau ăn, tái khám khi đau tăng" />
+            </label>
+            <details open={Object.values(extra).some(Boolean) || undefined} className="rounded-xl border border-slate-200 px-4 py-2.5">
+              <summary className="cursor-pointer text-sm font-semibold text-slate-800">Liên hệ, bảo hiểm và thông tin trẻ dưới 72 tháng</summary>
+              <div className="mt-2 grid grid-cols-2 gap-2 pb-1 xl:grid-cols-4">
+                {[["lienHeKe", "Số liên hệ khác"], ["maBaoHiem", "Mã bảo hiểm"], ["canNangKe", "Cân nặng trẻ (kg)"], ["nguoiDuaTre", "Người đưa trẻ"]].map(([k, label]) => (
+                  <label key={k} className="text-xs font-medium text-slate-700">{label}
+                    <input className={field} name={k} type={k === "canNangKe" ? "number" : "text"} step={k === "canNangKe" ? "0.1" : undefined} value={extra[k] ?? ""} onChange={(e) => setExtra({ ...extra, [k]: e.target.value })} />
+                  </label>
+                ))}
+              </div>
+            </details>
+          </section>
         </div>
 
-        {/* CHECK RESULT / FOOTER */}
-        <div className="border-t border-slate-150 px-6 py-4 flex items-center justify-between gap-4 bg-slate-50">
-          {/* Panel lỗi / cảnh báo */}
-          <div className="flex-1 text-sm max-h-40 overflow-auto" aria-live="polite">
+        <div className="flex items-center justify-between gap-4 border-t border-slate-200 bg-slate-50 px-6 py-3">
+          <div className="max-h-40 flex-1 overflow-auto text-sm" aria-live="polite">
             {checkResult && (
               <div className={`rounded-xl border-2 p-3 shadow-sm ${checkResult.errors?.length ? "border-red-300 bg-red-50" : checkResult.warnings?.length ? "border-amber-300 bg-amber-50" : "border-emerald-300 bg-emerald-50"}`}>
                 {!!checkResult.errors?.length && (
@@ -830,27 +682,16 @@ export default function ModalKeDonThuoc({
               </div>
             )}
           </div>
-
-          {/* Nút */}
-          <div className="flex gap-3 shrink-0">
+          <div className="flex shrink-0 gap-2">
             <DemoCaseMenu
               label="Kê đơn mẫu"
               cases={PRESCRIPTION_CASES}
               onPick={fillDemoPrescription}
               disabled={saving || checking || loadingThuoc}
             />
-            <button
-              onClick={onClose}
-              className="px-5 py-2 rounded-xl border border-slate-200 bg-white text-slate-600 text-sm font-semibold hover:bg-slate-50 active:bg-slate-100 transition-colors shadow-sm"
-            >
-              Hủy
-            </button>
-            <button
-              onClick={handleSubmit}
-              disabled={saving || checking}
-              className="px-6 py-2 rounded-xl bg-gradient-to-r from-sky-600 to-[#0077B6] text-white text-sm font-semibold shadow-md hover:brightness-110 active:opacity-95 disabled:opacity-60 transition-all"
-            >
-              {saving || checking ? "Đang xử lý..." : "Đồng ý (F4)"}
+            <button type="button" onClick={onClose} className="h-10 rounded-lg border border-slate-300 bg-white px-5 text-sm font-semibold text-slate-700 hover:bg-slate-100">Đóng</button>
+            <button type="button" onClick={handleSubmit} disabled={saving || checking} className="h-10 rounded-lg bg-sky-700 px-6 text-sm font-semibold text-white hover:bg-sky-800 disabled:opacity-60">
+              {saving || checking ? "Đang xử lý..." : "Lưu đơn (F4)"}
             </button>
           </div>
         </div>

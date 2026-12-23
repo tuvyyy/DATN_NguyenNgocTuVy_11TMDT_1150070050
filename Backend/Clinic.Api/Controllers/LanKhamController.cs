@@ -113,7 +113,7 @@ namespace Clinic.Api.Controllers
             var currentPaperType = ToConclusionPaperType(FoldText(lk.HuongXuTri));
             var conclusionPapers = await _db.GiayKetLuanKhams
                 .AsNoTracking()
-                .Where(x => x.IdLanKham == id)
+                .Where(x => x.IdLanKham == id && x.LoaiGiay != FormRules.InitialExamPaper)
                 .OrderByDescending(x => x.UpdatedAt ?? x.CreatedAt)
                 .Select(x => new
                 {
@@ -146,6 +146,7 @@ namespace Clinic.Api.Controllers
             var latestConclusionPaper = conclusionPapers
                 .FirstOrDefault(x => string.Equals(x.loaiGiay, currentPaperType, StringComparison.OrdinalIgnoreCase))
                 ?? conclusionPapers.FirstOrDefault();
+            var signedExam = await SignedInitialExam(lk);
 
             return Ok(new
             {
@@ -228,6 +229,7 @@ namespace Clinic.Api.Controllers
                 benhKemTheoList,
                 giayHenKhamLai = latestFollowUp,
                 giayKetLuanKham = latestConclusionPaper,
+                phieuKhamBenhKyLuc = signedExam?.SignedAt,
                 ghiChu = lk.GhiChu,
                 trangThai = lk.TrangThai,
                 pendingDvktCount
@@ -506,16 +508,19 @@ namespace Clinic.Api.Controllers
             return Ok(new { success = true, data = logs });
         }
 
-        public record ChanDoanSoBoDto(string? ChanDoanSoBo);
+        public record KhamBanDauDto(string? KetQuaKham, string? ChanDoanSoBo, string? BenhKemTheo, string? GhiChu);
 
-        // Lưu chẩn đoán ban đầu khi đang khám, chưa kết luận. Phiếu cận lâm sàng dùng lại chẩn đoán này.
-        [HttpPatch("{id:long}/chan-doan-so-bo")]
+        // Lưu phần khám ban đầu khi lượt khám còn mở, chưa kết luận. Phiếu cận lâm sàng dùng lại chẩn đoán sơ bộ.
+        [HttpPatch("{id:long}/kham-ban-dau")]
         [Authorize]
-        public async Task<IActionResult> UpdateChanDoanSoBo(long id, [FromBody] ChanDoanSoBoDto dto)
+        public async Task<IActionResult> UpdateKhamBanDau(long id, [FromBody] KhamBanDauDto dto)
         {
-            var diagnosis = dto.ChanDoanSoBo?.Trim();
-            if (diagnosis?.Length > 255)
-                return BadRequest(new { success = false, message = "Chẩn đoán sơ bộ tối đa 255 ký tự." });
+            static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            var result = Clean(dto.KetQuaKham);
+            var diagnosis = Clean(dto.ChanDoanSoBo);
+            var comorbidity = Clean(dto.BenhKemTheo);
+            if (result?.Length > 255 || diagnosis?.Length > 255 || comorbidity?.Length > 500)
+                return BadRequest(new { success = false, message = "Kết quả khám và chẩn đoán sơ bộ tối đa 255 ký tự, bệnh kèm theo tối đa 500 ký tự." });
 
             await using var transaction = await _db.Database.BeginTransactionAsync();
             var kham = await _db.LanKhams
@@ -528,15 +533,19 @@ namespace Clinic.Api.Controllers
             if (permissionError != null)
                 return permissionError;
             if (IsLockedLanKhamForDoctor(kham.TrangThai))
-                return BadRequest(new { success = false, message = "Hồ sơ đã khóa, không thể sửa chẩn đoán sơ bộ." });
+                return BadRequest(new { success = false, message = "Hồ sơ đã khóa, không thể sửa phần khám ban đầu." });
 
-            var before = kham.ChanDoanSoBo;
-            kham.ChanDoanSoBo = string.IsNullOrWhiteSpace(diagnosis) ? null : diagnosis;
+            var before = new { kham.KetQuaKham, kham.ChanDoanSoBo, kham.BenhKemTheo, kham.GhiChu };
+            kham.KetQuaKham = result;
+            kham.ChanDoanSoBo = diagnosis;
+            kham.BenhKemTheo = comorbidity;
+            kham.GhiChu = Clean(dto.GhiChu);
+            kham.UpdatedAt = ClinicClock.Now;
             await _db.SaveChangesAsync();
-            await _audit.WriteAsync(kham.Id, "SAVE_PRELIMINARY_DIAGNOSIS", "LAN_KHAM", kham.Id,
-                duLieuTruoc: new { ChanDoanSoBo = before }, duLieuSau: new { kham.ChanDoanSoBo });
+            await _audit.WriteAsync(kham.Id, "SAVE_INITIAL_EXAM", "LAN_KHAM", kham.Id,
+                duLieuTruoc: before, duLieuSau: new { kham.KetQuaKham, kham.ChanDoanSoBo, kham.BenhKemTheo, kham.GhiChu });
             await transaction.CommitAsync();
-            return Ok(new { success = true, message = "Đã lưu chẩn đoán sơ bộ.", data = new { idLanKham = kham.Id, chanDoanSoBo = kham.ChanDoanSoBo } });
+            return Ok(new { success = true, message = "Đã lưu phần khám ban đầu.", data = new { idLanKham = kham.Id } });
         }
 
         [HttpPut("{id}")]
@@ -729,7 +738,8 @@ namespace Clinic.Api.Controllers
 
             kham.ChanDoanSoBo = dto.ChanDoanSoBo;
             kham.ChanDoanCuoi = dto.ChanDoanCuoi;
-            kham.KetQuaKham = string.IsNullOrWhiteSpace(dto.KetThucKham?.KetQua) ? dto.KetQuaKham : dto.KetThucKham.KetQua;
+            // Giữ nội dung bác sĩ ghi; ô chọn "Đỡ/Khỏi..." đã nằm riêng trên giấy kết luận.
+            kham.KetQuaKham = string.IsNullOrWhiteSpace(dto.KetQuaKham) ? dto.KetThucKham?.KetQua : dto.KetQuaKham;
             kham.HuongXuTri = string.IsNullOrWhiteSpace(dto.KetThucKham?.HuongDieuTri) ? dto.HuongXuTri : dto.KetThucKham.HuongDieuTri;
             kham.IdBenh = isNoExamTreatment ? null : dto.IdBenh;
             kham.BenhKemTheo = isNoExamTreatment ? null : dto.BenhKemTheo;
@@ -2412,6 +2422,8 @@ namespace Clinic.Api.Controllers
 
             if (string.IsNullOrWhiteSpace(result))
                 errors.Add("Ket qua kham la bat buoc.");
+            if (dto.KetQuaKham?.Length > 255 || dto.ChanDoanSoBo?.Length > 255)
+                errors.Add("Ket qua kham va chan doan so bo toi da 255 ky tu.");
             if (string.IsNullOrWhiteSpace(paper.HinhThucDieuTri) &&
                 string.IsNullOrWhiteSpace(dto.KetThucKham?.HuongDieuTri) &&
                 string.IsNullOrWhiteSpace(dto.HuongXuTri))

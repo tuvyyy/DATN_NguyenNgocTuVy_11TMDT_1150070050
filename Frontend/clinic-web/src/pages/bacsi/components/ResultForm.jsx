@@ -28,7 +28,7 @@ import {
 } from "lucide-react";
 
 import ModalEditThuoc from "../modals/ModalEditThuoc";
-import ModalKeDonThuoc from "../modals/ModalKeDonThuoc";
+import ModalKeDonThuoc, { diagnosisLabel } from "../modals/ModalKeDonThuoc";
 import {
   handleUpdateKetQua,
   handleCancelLanKham,
@@ -43,7 +43,7 @@ import {
 } from "../../../controllers/BacSiController";
 import { deleteThuocInDon, apiDownloadDonThuocPDF } from "../../../api/DonThuocApi";
 import { exportPdfDVKT } from "../../../api/ThucHienDVKTApi";
-import { ensureOk, exportGiayKetLuanKhamPDF, exportPhieuChiDinhXetNghiemPDF, exportTomTatKhamPDF, updateChanDoanSoBo } from "../../../api/BacSiApi";
+import { ensureOk, exportGiayKetLuanKhamPDF, exportPhieuChiDinhXetNghiemPDF, exportPhieuKhamBenhPDF, exportTomTatKhamPDF, signPhieuKhamBenh, updateKhamBanDau } from "../../../api/BacSiApi";
 import { formatAppointmentDate, formatAppointmentTime } from "../../../utils/appointmentTime";
 import DemoCaseMenu from "../../../components/DemoCaseMenu";
 import MoreMenu from "../../../components/MoreMenu";
@@ -204,20 +204,28 @@ function treatmentKey(value) {
   return normalizeVN(value).replace(/\s+/g, "_");
 }
 
+const goHomeAdvice = "Dùng thuốc theo đơn. Đến ngay cơ sở y tế nếu sốt cao, khó thở hoặc bệnh không đỡ.";
+const followUpAdvice = "Mang theo giấy hẹn, đơn thuốc, kết quả xét nghiệm/cận lâm sàng khi tái khám.";
+const defaultAdvice = (treatment) => ({ "Cho về": goHomeAdvice, "Hẹn khám": followUpAdvice }[treatment] || "");
+
+// Fields the doctor fills before any result is back; they are saved while the visit is open.
+const INITIAL_FIELDS = ["ket_qua", "chan_doan_so_bo", "benh_kem_theo", "ghi_chu"];
+const initialKey = (form) => JSON.stringify(INITIAL_FIELDS.map((name) => String(form[name] || "").trim()));
+
 function createFollowUpDefaults(selected) {
   const savedPaper = selected?.giayKetLuanKham || {};
   const savedFollowUp = selected?.giayHenKhamLai || {};
-  const savedTreatment = treatmentOptions.includes(selected?.huongXuTri) ? selected.huongXuTri : "Cho về";
+  const savedTreatment = treatmentOptions.includes(selected?.huongXuTri) ? selected.huongXuTri
+    // An open visit has no paper yet: the doctor picks one when concluding.
+    : lockedStatuses.has(normalizeStatus(selected?.trangThai)) ? "Cho về" : "";
   const treatment = savedPaper.hinhThucDieuTri || savedFollowUp.hinhThucDieuTri || savedTreatment;
   return {
     loaiGiay: savedPaper.loaiGiay || conclusionPaperType(treatment),
     hinhThucDieuTri: treatment,
-    ketQua: savedPaper.ketQua || savedFollowUp.ketQua || (treatmentResults.includes(selected?.ketQuaKham) ? selected.ketQuaKham : "Đỡ"),
+    ketQua: savedPaper.ketQua || savedFollowUp.ketQua || (treatmentResults.includes(selected?.ketQuaKham) ? selected.ketQuaKham : savedTreatment ? "Đỡ" : ""),
     lyDoHen: savedPaper.lyDoHen || savedFollowUp.lyDoHen || "",
     benhKemTheo: savedPaper.benhKemTheo || savedFollowUp.benhKemTheo || selected?.benhKemTheo || selected?.chanDoanCuoi || "",
-    loiDan: savedPaper.loiDan || savedFollowUp.loiDan || (treatment === "Cho về"
-      ? "Dùng thuốc theo đơn. Đến ngay cơ sở y tế nếu sốt cao, khó thở hoặc bệnh không đỡ."
-      : "Mang theo giấy hẹn, đơn thuốc, kết quả xét nghiệm/cận lâm sàng khi tái khám."),
+    loiDan: savedPaper.loiDan || savedFollowUp.loiDan || defaultAdvice(treatment),
     ngayHen: formatDateInput(savedPaper.ngayHen || savedFollowUp.ngayHen || ""),
     gioHen: String(savedPaper.ngayHen || savedFollowUp.ngayHen || "").slice(11,16).replace(/^00:00$/,""),
     phongHen: savedPaper.phongHen || savedFollowUp.phongHen || selected?.phong?.tenPhong || "",
@@ -296,8 +304,18 @@ export default function ResultForm({
   const [benhOptions, setBenhOptions] = useState([]);
   const [validationErrors, setValidationErrors] = useState({});
   const selectedIdRef = useRef(null);
-  const savedPreliminary = useRef("");
-  const [savingPreliminary, setSavingPreliminary] = useState(false);
+  const savedInitial = useRef(initialKey({}));
+  const initialQueue = useRef(Promise.resolve(true));
+  const [savingInitial, setSavingInitial] = useState(false);
+  const [initialSavedAt, setInitialSavedAt] = useState("");
+  // The content the doctor signed: any later edit no longer matches it, so the signature drops.
+  const [signedExam, setSignedExam] = useState(null);
+  const [printAfterSave, setPrintAfterSave] = useState(false);
+  const printOrders = useRef(null);
+  const scrollArea = useRef(null);
+  useEffect(() => {
+    if (scrollArea.current) scrollArea.current.scrollTop = 0;
+  }, [activeTab, selected?.id]);
 
   const canAdd = !!permission?.canAdd;
   const canEdit = !!permission?.canEdit;
@@ -310,11 +328,6 @@ export default function ResultForm({
   const readonly = !canEdit || statusLocked;
   const canReopenConclusion = canEdit && !!selected?.id && currentStatus === "DA_KHAM" && !forceEditable;
   const isLoadingDetail = !!selected?._loadingDetail;
-
-  const completion = useMemo(() => {
-    const fields = [form.ket_qua, form.chan_doan_cuoi, form.huong_xu_tri];
-    return Math.round((fields.filter((x) => !!x?.trim()).length / fields.length) * 100);
-  }, [form]);
 
   const handleSearchBenh = useCallback((q) => fetchBenhOptions(q, setBenhOptions), []);
   const refreshClinicalOrders = useCallback(async () => {
@@ -366,7 +379,11 @@ export default function ResultForm({
   useEffect(() => {
     const handleRefresh = (event) => {
       refreshClinicalOrders();
-      if (event.detail?.showResults) setActiveTab("dvkt");
+      if (event.detail?.printOrderIds?.length) printOrders.current?.(event.detail.printOrderIds);
+      if (event.detail?.showResults) {
+        setPrintBatchPreview(null);
+        setActiveTab("dvkt");
+      }
     };
     window.addEventListener("dvkt-updated", handleRefresh);
     return () => window.removeEventListener("dvkt-updated", handleRefresh);
@@ -379,8 +396,7 @@ export default function ResultForm({
   }, [selected?.id, refreshClinicalOrders]);
 
   useEffect(() => {
-    savedPreliminary.current = selected?.chanDoanSoBo || "";
-    setForm({
+    const loaded = {
       chan_doan_so_bo: selected?.chanDoanSoBo || "",
       chan_doan_cuoi: selected?.chanDoanCuoi || "",
       ket_qua: selected?.ketQuaKham || "",
@@ -392,7 +408,11 @@ export default function ResultForm({
         : [],
       benh_kem_theo: selected?.benhKemTheo || "",
       confirm_no_vital: false,
-    });
+    };
+    savedInitial.current = initialKey(loaded);
+    setInitialSavedAt("");
+    setSignedExam(selected?.phieuKhamBenhKyLuc ? { key: savedInitial.current, at: selected.phieuKhamBenhKyLuc } : null);
+    setForm(loaded);
   }, [selected]);
 
   useEffect(() => {
@@ -452,32 +472,68 @@ export default function ResultForm({
     }
   };
 
-  // The first diagnosis is saved on its own: the visit is still open and nothing is concluded.
+  // The initial exam is saved on its own: the visit is still open and nothing is concluded.
   // The visit is not reloaded, so what the doctor is typing elsewhere stays.
-  const savePreliminary = async () => {
-    const text = form.chan_doan_so_bo.trim();
-    if (text === savedPreliminary.current.trim()) return true;
-    setSavingPreliminary(true);
-    try {
-      ensureOk(await updateChanDoanSoBo(selected.id, text));
-      savedPreliminary.current = text;
-      return true;
-    } catch (error) {
-      toast.error(error?.response?.data?.message || error?.message || "Chưa lưu được chẩn đoán sơ bộ.");
-      return false;
-    } finally {
-      setSavingPreliminary(false);
-    }
+  const saveInitial = () => {
+    const visitId = selected?.id;
+    if (!visitId || readonly || isLoadingDetail) return Promise.resolve(true);
+    const key = initialKey(form);
+    initialQueue.current = initialQueue.current.then(async () => {
+      if (selectedIdRef.current === visitId && key === savedInitial.current) return true;
+      setSavingInitial(true);
+      try {
+        ensureOk(await updateKhamBanDau(visitId, form));
+        if (selectedIdRef.current === visitId) {
+          savedInitial.current = key;
+          setInitialSavedAt(new Date().toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }));
+        }
+        return true;
+      } catch (error) {
+        toast.error(error?.response?.data?.message || error?.message || "Chưa lưu được phần khám ban đầu.");
+        return false;
+      } finally {
+        setSavingInitial(false);
+      }
+    });
+    return initialQueue.current;
   };
 
-  const onSavePreliminary = async () => {
-    if (await savePreliminary()) toast.success("Đã lưu chẩn đoán sơ bộ. Lượt khám vẫn đang mở.");
+  const onSaveInitial = async () => {
+    if (await saveInitial()) toast.success("Đã lưu phần khám ban đầu. Lượt khám vẫn đang mở.");
+  };
+
+  const examSigned = signedExam?.key === initialKey(form);
+
+  const onSignExam = async (sign) => {
+    if (!canEdit) return toast.error(noInputPermissionMessage);
+    const missing = ["ket_qua", "chan_doan_so_bo"].find((name) => !form[name]?.trim());
+    if (sign && missing) {
+      toast.warning("Nhập kết quả khám lâm sàng và chẩn đoán sơ bộ trước khi ký.");
+      document.querySelector(`[name="${missing}"]`)?.focus();
+      return;
+    }
+    if (!(await saveInitial())) return;
+    const visitId = selected.id;
+    const key = initialKey(form);
+    try {
+      const data = ensureOk(await signPhieuKhamBenh(visitId, sign));
+      if (selectedIdRef.current !== visitId) return;
+      setSignedExam(sign ? { key, at: data?.signedAt || data?.data?.signedAt } : null);
+      toast.success(sign ? "Đã ký phiếu khám bệnh." : "Đã hủy chữ ký trên phiếu khám bệnh.");
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error?.message || "Chưa ký được phiếu khám bệnh.");
+    }
   };
 
   // Orders carry the preliminary diagnosis, so save it before leaving the form.
   const openOrders = async () => {
-    if (canEdit && !readonly && !(await savePreliminary())) return;
+    if (!(await saveInitial())) return;
     onOpenChiDinh(form.chan_doan_so_bo.trim());
+  };
+
+  const goTab = (tab) => {
+    if (activeTab === "kham" && tab !== "kham") saveInitial();
+    setActiveTab(tab);
   };
 
   // Presentation shortcut: fills the exam and conclusion fields; the doctor still reviews and saves.
@@ -488,10 +544,13 @@ export default function ResultForm({
     if (demoCase.id === "so_bo") {
       setForm((old) => ({ ...old, ...createDemoExam([], "so_bo").form }));
       setActiveTab("kham");
+      // The fields sit below the patient details on the paper.
+      setTimeout(() => document.querySelector('[name="chan_doan_so_bo"]')?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
       toast.info(`${demoCase.title}: ${demoCase.expect}`, { autoClose: 6000 });
       return;
     }
-    if (form.chan_doan_cuoi?.trim() || form.ket_qua?.trim()) {
+    const replacing = !!form.chan_doan_cuoi?.trim();
+    if (replacing) {
       const answer = await Swal.fire({
         icon: "question",
         title: "Thay nội dung đang nhập bằng kết quả khám mẫu?",
@@ -508,7 +567,12 @@ export default function ResultForm({
       toast.warning("Danh mục bệnh chưa có Loét dạ dày tá tràng. Không dựng được case này.");
       return;
     }
-    setForm((old) => ({ ...old, ...demo.form }));
+    // The first conclusion keeps what the doctor already wrote in the initial exam.
+    setForm((old) => ({
+      ...old,
+      ...demo.form,
+      ...(replacing ? {} : Object.fromEntries(INITIAL_FIELDS.filter((name) => old[name]?.trim()).map((name) => [name, old[name]]))),
+    }));
     setFollowUpForm((old) => ({
       ...old,
       ...demo.followUp,
@@ -519,7 +583,7 @@ export default function ResultForm({
       saved: false,
     }));
     setValidationErrors({});
-    if (demoCase.id === "hen_kham") setActiveTab("ketluan");
+    setActiveTab("ketluan");
     if (demo.disease || demoCase.id === "thieu_chan_doan") {
       toast.info(`${demoCase.title}: ${demoCase.expect}`, { autoClose: 6000 });
     } else {
@@ -564,6 +628,7 @@ export default function ResultForm({
     const errors = {};
     if (!clinicalResult?.trim()) errors.ket_qua = "Bắt buộc nhập kết quả khám.";
     if (!followUpForm.hinhThucDieuTri?.trim()) errors.huong_xu_tri = "Bắt buộc chọn hướng điều trị.";
+    if (!followUpForm.ketQua?.trim()) errors.ketQua = "Bắt buộc chọn kết quả điều trị.";
     if (!isNoExamTreatment) {
       if (!form.chan_doan_cuoi?.trim()) errors.chan_doan_cuoi = "Bắt buộc nhập chẩn đoán cuối.";
       if (!form.id_benh) errors.id_benh = "Bắt buộc chọn mã ICD/bệnh chính.";
@@ -576,7 +641,7 @@ export default function ResultForm({
         icon: "warning",
         title: "Thiếu thông tin bắt buộc",
         html: `<div style="text-align:left">${Object.values(errors).map((msg) => `<div>• ${msg}</div>`).join("")}
-          <div style="margin-top:12px;font-size:0.9em;color:#475569">Còn chờ cận lâm sàng thì chưa cần kết luận: lưu chẩn đoán sơ bộ ở thẻ Khám bệnh.</div></div>`,
+          <div style="margin-top:12px;font-size:0.9em;color:#475569">Còn chờ cận lâm sàng thì chưa cần kết luận: phần khám ban đầu lưu ở thẻ Khám bệnh.</div></div>`,
         confirmButtonText: "Bổ sung ngay",
         confirmButtonColor: "#0284c7",
       });
@@ -719,8 +784,8 @@ export default function ResultForm({
         saved: true,
       }));
       setActiveTab("ketluan");
-      setPrintCenterOpen(true);
-      toast.info("Đã lưu kết luận. Trung tâm in giấy tờ đã sẵn sàng.");
+      // Printed on the next render, once the saved conclusion is on screen.
+      if (canExport) setPrintAfterSave(true);
       finishDemoStep("concluded");
     }
   };
@@ -873,6 +938,24 @@ export default function ResultForm({
     }
   };
 
+  const currentDon = localDonThuoc || donThuoc;
+  const openPrescription = () => {
+    setKeDonData({
+      idLanKham: selected.id,
+      idBenhNhan: selected.idBenhNhan,
+      idBacSi: selected.bacSi?.id || idBacSi,
+      // Chẩn đoán đang nhập, kể cả khi chưa lưu kết luận.
+      clinicalContext: {
+        ...selected,
+        chanDoanSoBo: form.chan_doan_so_bo,
+        chanDoanCuoi: form.chan_doan_cuoi || selected?.chanDoanCuoi,
+        benh: benhOptions.find((benh) => String(benh.id) === String(form.id_benh)) || selected?.benh,
+        idBenhHienTai: form.id_benh || selected?.idBenh || selected?.benh?.id || null,
+      },
+    });
+    setOpenKeDon(true);
+  };
+
   const onEditThuoc = (t) => {
     if (!canEdit) return toast.error(noInputPermissionMessage);
     if (readonly) return toast.error("Hồ sơ đã khóa, không thể sửa thuốc!");
@@ -929,6 +1012,11 @@ export default function ResultForm({
     SignedAt: followUpForm.signedAt,
   });
 
+  const printExam = async () => {
+    await saveInitial();
+    return exportPhieuKhamBenhPDF(selected.id);
+  };
+
   const getPrintDocuments = () => {
     if (!selected?.id) return [];
 
@@ -944,6 +1032,16 @@ export default function ResultForm({
       status: doc.ready ? "ready" : doc.notApplicable ? "na" : "missing",
       badge: doc.ready ? "Sẵn sàng" : doc.notApplicable ? "Không áp dụng" : "Thiếu dữ liệu",
       ...doc,
+    });
+
+    addDocument({
+      id: "phieu-kham-benh",
+      title: "Phiếu khám bệnh",
+      description: statusLocked || examSigned ? "Đưa cho bệnh nhân." : "Đưa cho bệnh nhân. Bác sĩ chưa ký.",
+      group: "Khám bệnh",
+      ready: !!(form.ket_qua?.trim() || form.chan_doan_so_bo?.trim() || form.chan_doan_cuoi?.trim()),
+      reason: "Chưa nhập kết quả khám hoặc chẩn đoán sơ bộ.",
+      getBlob: printExam,
     });
 
     addDocument({
@@ -964,6 +1062,7 @@ export default function ResultForm({
         : "Chỉ in dịch vụ mới/chưa thanh toán, không in lẫn dịch vụ cũ đã có kết quả.",
       group: "CLS/DVKT",
       ready: printableInstructionOrders.length > 0,
+      notApplicable: !printableInstructionOrders.length,
       reason: dsDVKT.length ? "Không có chỉ định mới/chưa thanh toán/chưa có kết quả để in." : "Chưa có chỉ định DVKT.",
       getBlob: () => exportPhieuChiDinhXetNghiemPDF(selected.id, printableInstructionOrders.map((dv) => dv.id)),
     });
@@ -1115,41 +1214,48 @@ export default function ResultForm({
       });
     }
 
-    toast.info(`Đang tải ${jobs.length} giấy tờ hợp lệ...`);
-    setPrintBatchLoading(true);
-
-    const results = await Promise.allSettled(
-      jobs.map(async (job) => {
-        const blob = await job.getBlob();
-        return {
-          id: job.id,
-          title: job.title,
-          group: job.group,
-          blob: blob?.type === "application/pdf" ? blob : new Blob([blob], { type: "application/pdf" }),
-        };
-      })
-    );
-
-    const loadedDocs = results.filter((result) => result.status === "fulfilled").map((result) => result.value);
-    const failed = results.filter((result) => result.status === "rejected");
-    results.forEach((result, index) => {
-      if (result.status === "rejected") console.error("print center failed:", jobs[index]?.title, result.reason);
-    });
-    const successCount = loadedDocs.length;
-    const failCount = failed.length;
-    setPrintBatchLoading(false);
-
-    if (loadedDocs.length) {
-      setPrintBatchPreview({ documents: loadedDocs, missing });
-      toast.success(`Đã tải ${successCount} giấy tờ hợp lệ.`);
-    }
-    if (failCount || missing.length) {
-      toast.warning([
-        failCount ? `${failCount} giấy tờ chưa tải được` : "",
-        missing.length ? missing.join("; ") : "",
-      ].filter(Boolean).join(". "));
-    }
+    await openPrintPreview(jobs, missing);
   };
+
+  // Loads the papers and shows them on the page, so nothing opens in another tab.
+  const openPrintPreview = async (jobs, missing = [], heading) => {
+    const visitId = selected.id;
+    setPrintBatchLoading(true);
+    const results = await Promise.allSettled(jobs.map(async (job) => {
+      const blob = await job.getBlob();
+      return {
+        id: job.id,
+        title: job.title,
+        group: job.group,
+        blob: blob?.type === "application/pdf" ? blob : new Blob([blob], { type: "application/pdf" }),
+      };
+    }));
+    setPrintBatchLoading(false);
+    if (selectedIdRef.current !== visitId) return;
+
+    const documents = results.filter((result) => result.status === "fulfilled").map((result) => result.value);
+    const failed = jobs.filter((job, index) => results[index].status === "rejected");
+    failed.forEach((job) => console.error("print failed:", job.title));
+    // Notices sit over the print and close buttons.
+    toast.dismiss();
+    if (documents.length) setPrintBatchPreview({ documents, missing, heading });
+    if (failed.length) toast.error(`Chưa tải được: ${failed.map((job) => job.title).join(", ")}. Mở Trung tâm in để thử lại.`);
+  };
+
+  printOrders.current = (orderIds) => {
+    if (!canExport || !selected?.id) return;
+    openPrintPreview([
+      { id: "phieu-chi-dinh-dvkt", title: "Phiếu chỉ định cận lâm sàng", getBlob: () => exportPhieuChiDinhXetNghiemPDF(selected.id, orderIds) },
+      { id: "phieu-kham-benh", title: "Phiếu khám bệnh", getBlob: printExam },
+    ], [], "In phiếu cho bệnh nhân đi làm cận lâm sàng");
+  };
+
+  useEffect(() => {
+    if (!printAfterSave) return;
+    setPrintAfterSave(false);
+    onPrintReadyDocuments();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [printAfterSave]);
 
   const printSingleDocument = async (doc) => {
     if (!canExport) return toast.error(noExportPermissionMessage);
@@ -1202,13 +1308,23 @@ export default function ResultForm({
     setFollowUpForm((old) => ({
       ...old,
       [name]: value,
-      ...(name === "hinhThucDieuTri" ? { loaiGiay: conclusionPaperType(value) } : {}),
+      ...(name === "hinhThucDieuTri" ? {
+        loaiGiay: conclusionPaperType(value),
+        // Only advice the doctor has not edited follows the new paper.
+        ...([goHomeAdvice, followUpAdvice, ""].includes(old.loiDan) ? { loiDan: defaultAdvice(value) } : {}),
+        ...(value === "Hẹn khám" && !old.benhKemTheo?.trim() ? { benhKemTheo: form.chan_doan_cuoi || form.benh_kem_theo } : {}),
+        ...(value === "Không khám" && !old.ketQua ? { ketQua: "Không đánh giá" } : {}),
+      } : {}),
       ...(old.daKy || old.saved ? { daKy: false, bacSiKy: "", signedAt: null, saved: false } : {}),
     }));
     setValidationErrors((old) => {
       const next = { ...old };
       delete next[name];
       if (name !== "daKy") delete next.daKy;
+      if (name === "hinhThucDieuTri") {
+        delete next.huong_xu_tri;
+        delete next.ketQua;
+      }
       return next;
     });
   };
@@ -1225,6 +1341,7 @@ export default function ResultForm({
 
     if (!clinicalResult?.trim()) signErrors.ket_qua = "Bắt buộc nhập kết quả khám trước khi ký.";
     if (!followUpForm.hinhThucDieuTri?.trim()) signErrors.huong_xu_tri = "Bắt buộc chọn hướng điều trị trước khi ký.";
+    if (!followUpForm.ketQua?.trim()) signErrors.ketQua = "Bắt buộc chọn kết quả điều trị trước khi ký.";
     if (!isNoExamTreatment) {
       if (!form.chan_doan_cuoi?.trim()) signErrors.chan_doan_cuoi = "Bắt buộc nhập chẩn đoán cuối trước khi ký.";
       if (!form.id_benh) signErrors.id_benh = "Bắt buộc chọn mã ICD/bệnh chính trước khi ký.";
@@ -1403,7 +1520,9 @@ export default function ResultForm({
         ) : (
           <>
             <DemoCaseMenu label="Điền mẫu" cases={EXAM_CASES} onPick={fillDemoExam} compact />
-            <ActionButton icon={Save} label="Lưu kết luận" onClick={onSave} tone="green" compact />
+            {activeTab === "ketluan"
+              ? <ActionButton icon={Save} label="Lưu kết luận" onClick={onSave} tone="green" compact />
+              : <ActionButton icon={FileText} label="Sang kết luận" onClick={() => goTab("ketluan")} tone="neutral" compact />}
           </>
         )}
         <MoreMenu items={[
@@ -1414,52 +1533,39 @@ export default function ResultForm({
       </PatientSummary>
 
       <div className="flex shrink-0 flex-wrap items-center border-b border-slate-200 px-1">
-        <TabButton id="kham" icon={ClipboardList} label="Khám bệnh" activeTab={activeTab} setActiveTab={setActiveTab} />
-        <TabButton id="dvkt" icon={FlaskConical} label="CLS" count={summaryClsOrders.length} alert={unreadResultCount > 0} activeTab={activeTab} setActiveTab={setActiveTab} />
-        <TabButton id="don" icon={Pill} label={localDonThuoc ? "Đơn thuốc" : "Kê đơn"} activeTab={activeTab} setActiveTab={setActiveTab} />
-        <TabButton id="ketluan" icon={FileText} label="Kết luận & giấy tờ" activeTab={activeTab} setActiveTab={setActiveTab} />
-        <div className="ml-auto hidden shrink-0 items-center gap-2 px-2 text-xs font-semibold text-slate-500 min-[1450px]:flex" title="Phần hồ sơ khám đã điền">
-          <div className="h-1.5 w-16 overflow-hidden rounded-full bg-slate-200">
-            <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${completion}%` }} />
-          </div>
-          {completion}%
-        </div>
+        <TabButton id="kham" icon={ClipboardList} label="Khám bệnh" activeTab={activeTab} setActiveTab={goTab} />
+        <TabButton id="dvkt" icon={FlaskConical} label="CLS" count={summaryClsOrders.length} alert={unreadResultCount > 0} activeTab={activeTab} setActiveTab={goTab} />
+        <TabButton id="don" icon={Pill} label={localDonThuoc ? "Đơn thuốc" : "Kê đơn"} activeTab={activeTab} setActiveTab={goTab} />
+        <TabButton id="ketluan" icon={FileText} label="Kết luận & giấy tờ" activeTab={activeTab} setActiveTab={goTab} />
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-gradient-to-br from-white via-slate-50/60 to-sky-50/40 p-4 pb-24">
+      <div ref={scrollArea} className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-gradient-to-br from-white via-slate-50/60 to-sky-50/40 p-4 pb-24">
         <div key={activeTab} className="min-h-full pb-10 animate-fadeSlide">
         {activeTab === "kham" && (
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-            <section aria-label="Chẩn đoán sơ bộ" className="rounded-xl border border-sky-200 bg-sky-50/60 p-4 shadow-sm xl:col-span-2">
-              <label htmlFor="chan-doan-so-bo" className="text-sm font-bold text-slate-900">Chẩn đoán sơ bộ</label>
-              <p className="mt-0.5 text-xs text-slate-600">Ghi trước khi có kết quả cận lâm sàng. Chẩn đoán này đi theo phiếu chỉ định để kỹ thuật viên nắm bệnh.</p>
-              <textarea id="chan-doan-so-bo" name="chan_doan_so_bo" rows={2} maxLength={255} value={form.chan_doan_so_bo} onChange={onChange} disabled={readonly || !canEdit}
-                placeholder="Ví dụ: Đau đầu kéo dài, theo dõi tổn thương nội sọ"
-                className="mt-2 w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:bg-slate-100" />
-              {!readonly && (
-                <div className="mt-2 flex flex-wrap justify-end gap-2">
-                  <ActionButton icon={Save} label="Lưu sơ bộ" onClick={onSavePreliminary} disabled={!canEdit || savingPreliminary} tone="neutral" compact />
-                  <ActionButton icon={FlaskConical} label="Lưu và chỉ định CLS" onClick={openOrders} disabled={statusLocked || !canAdd || savingPreliminary} tone="blue" compact />
-                </div>
-              )}
-            </section>
-            <div className="xl:col-span-2">
-              <TreatmentOutcomePanel
-                hidePreliminary
-                selected={selected}
-                form={followUpForm}
-                onChange={onFollowUpChange}
-                examForm={form}
-                onExamChange={onChange}
-                benhOptions={benhOptions}
-                onSearchBenh={handleSearchBenh}
-                disabled={readonly}
-                errors={validationErrors}
-                onSign={onSignFollowUp}
-                onCancelSign={onCancelSignFollowUp}
-              />
-            </div>
-          </div>
+          // Leaving a field saves it, so switching patient or tab never loses the initial exam.
+          <section aria-label="Khám ban đầu" onBlur={saveInitial} className="space-y-3">
+            {!readonly && (
+              <div className="sticky -top-4 z-20 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-sky-100 bg-white p-3 shadow-sm">
+                <span role="status" className="mr-auto text-sm text-slate-600">
+                  {savingInitial ? "Đang lưu..." : initialKey(form) !== savedInitial.current ? "Chưa lưu" : initialSavedAt ? `Đã lưu lúc ${initialSavedAt}` : "Tự lưu khi rời ô nhập"}
+                </span>
+                <ActionButton icon={Save} label="Lưu" onClick={onSaveInitial} disabled={isLoadingDetail} tone="neutral" />
+                {examSigned
+                  ? <ActionButton icon={Printer} label="In phiếu khám" onClick={() => openPrintPreview([{ id: "phieu-kham-benh", title: "Phiếu khám bệnh", getBlob: printExam }], [], "In phiếu khám bệnh")} disabled={!canExport || printBatchLoading} tone="neutral" />
+                  : <ActionButton icon={Pencil} label="Ký phiếu" onClick={() => onSignExam(true)} disabled={isLoadingDetail} tone="neutral" />}
+                <ActionButton icon={FlaskConical} label="Lưu và chỉ định CLS" onClick={openOrders} disabled={statusLocked || !canAdd || isLoadingDetail} tone="blue" />
+              </div>
+            )}
+            <InitialExamPaper
+              selected={selected}
+              form={form}
+              onChange={onChange}
+              disabled={readonly || isLoadingDetail}
+              // After the conclusion, the signature on its paper covers this one too.
+              signedAt={examSigned ? signedExam.at : statusLocked && followUpForm.daKy ? followUpForm.signedAt : null}
+              onSign={onSignExam}
+            />
+          </section>
         )}
 
         {activeTab === "dvkt" && (
@@ -1501,36 +1607,27 @@ export default function ResultForm({
         )}
 
         {activeTab === "don" && (
-          <div className="space-y-3">
-            <PrescriptionClinicalSummary selected={selected} tongHop={donTongHop} />
-            <div className="flex flex-wrap justify-end gap-2">
-              <ActionButton
-                icon={Plus}
-                label={localDonThuoc ? "Cập nhật đơn" : "Kê đơn"}
-                disabled={statusLocked || !(localDonThuoc ? canEdit : canAdd)}
-                tone="amber"
-                onClick={() => {
-                  if (!(localDonThuoc ? canEdit : canAdd)) {
-                    toast.error(noInputPermissionMessage);
-                    return;
-                  }
-                  setKeDonData({
-                    idLanKham: selected.id,
-                    idBenhNhan: selected.idBenhNhan,
-                    idBacSi: selected.bacSi?.id || idBacSi,
-                    // Chẩn đoán đang nhập, kể cả khi chưa lưu kết luận.
-                    clinicalContext: { ...selected, chanDoanCuoi: form.chan_doan_cuoi || selected?.chanDoanCuoi,
-                      benh: benhOptions.find((benh) => String(benh.id) === String(form.id_benh)) || selected?.benh, idBenhHienTai: form.id_benh || selected?.idBenh || selected?.benh?.id || null },
-                  });
-                  setOpenKeDon(true);
-                }}
-              />
-              <ActionButton icon={Printer} label="In đơn" tone="purple" onClick={() => onPrintDon(localDonThuoc?.id || donThuoc?.id)} disabled={!canExport || !(localDonThuoc||donThuoc)?.canPrint} />
-              <ActionButton icon={Printer} label="Xem bản nháp" tone="green" onClick={()=>onPrintDon(localDonThuoc?.id || donThuoc?.id,true)} disabled={!canExport || !(localDonThuoc?.id || donThuoc?.id)} />
-            </div>
-            {localDonThuoc?.printIssues?.length>0 && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">Chưa thể phát hành đơn · {localDonThuoc.printIssues.join(", ")}</p>}
-            <DonThuoc donThuoc={localDonThuoc} tongHop={donTongHop} onEditThuoc={onEditThuoc} onDeleteThuoc={onDeleteThuoc} canEdit={canEdit} canDelete={canDelete} />
-          </div>
+          <PrescriptionTab
+            selected={selected}
+            form={form}
+            disease={benhOptions.find((benh) => String(benh.id) === String(form.id_benh)) || (form.id_benh ? selected?.benh : null)}
+            don={currentDon}
+            tongHop={donTongHop}
+            onEditThuoc={onEditThuoc}
+            onDeleteThuoc={onDeleteThuoc}
+            canEdit={!readonly && canEdit}
+            canDelete={!readonly && canDelete}
+            actions={(
+              <>
+                {currentDon?.id && (
+                  <ActionButton icon={Printer} label={currentDon.canPrint ? "In đơn" : "Xem bản nháp"} tone="neutral" onClick={() => onPrintDon(currentDon.id, !currentDon.canPrint)} disabled={!canExport} />
+                )}
+                {!readonly && (
+                  <ActionButton icon={currentDon ? Pencil : Plus} label={currentDon ? "Sửa đơn" : "Kê đơn"} onClick={openPrescription} disabled={!(currentDon ? canEdit : canAdd)} />
+                )}
+              </>
+            )}
+          />
         )}
 
         {activeTab === "ketluan" && (
@@ -1567,12 +1664,6 @@ export default function ResultForm({
               {readonly && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-700">
                   Hồ sơ đang khóa. Nếu cần sửa kết luận, dùng nút Mở lại trước rồi lưu lại kết quả.
-                </div>
-              )}
-
-              {!readonly && (
-                <div className="rounded-lg border border-emerald-100 bg-emerald-50/60 p-3 text-sm font-semibold text-emerald-700">
-                  Đang ở chế độ chỉnh sửa. Bạn có thể sửa nhanh kết quả ngay tại đây hoặc quay lại tab Khám bệnh.
                 </div>
               )}
 
@@ -1733,6 +1824,98 @@ export function TabButton({ id, icon: Icon, label, count, alert, activeTab, setA
           className={`rounded-full px-1.5 py-0.5 text-xs leading-none ${alert ? "bg-amber-500 text-white" : "bg-slate-200 text-slate-700"}`}>{count}</span>
       )}
     </button>
+  );
+}
+
+function PaperHeader({ selected, title }) {
+  return (
+    <>
+      <div className="flex flex-wrap items-start justify-between gap-4 text-sm text-slate-800">
+        <div>
+          <div className="text-lg font-bold uppercase">Phòng khám đa khoa</div>
+          <div className="text-xs text-slate-500">Hệ thống quản lý khám bệnh</div>
+          <div className="mt-3">Khoa/phòng: <b>{selected?.phong?.tenPhong || "---"}</b></div>
+        </div>
+        <div className="text-right text-xs leading-5 text-slate-600">
+          <div>Ngày lập: {new Date().toLocaleDateString("vi-VN")}</div>
+          <div>Mã BN: {selected?.maBenhNhan || "---"}</div>
+          <div>Mã HS: {selected?.maHoSo || "---"}</div>
+        </div>
+      </div>
+      <div className="my-5 border-y border-slate-300 py-3 text-center">
+        <div className="text-2xl font-black tracking-wide text-slate-950">{title.toLocaleUpperCase("vi-VN").normalize("NFC")}</div>
+      </div>
+    </>
+  );
+}
+
+function PaperPatient({ selected }) {
+  return (
+    <div>
+      <div className="mb-2 font-bold uppercase">I. Hành chính</div>
+      <div className="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
+        <PaperInfoLine label="Họ tên" value={selected?.hoTen || "---"} />
+        <PaperInfoLine label="Giới tính" value={selected?.gioiTinh || "---"} />
+        <PaperInfoLine label="Ngày sinh" value={formatDisplayDate(String(selected?.ngaySinh || "").slice(0, 10)) || "---"} />
+        <PaperInfoLine label="Số điện thoại" value={selected?.soDienThoai || "---"} />
+        <div className="md:col-span-2">
+          <PaperInfoLine label="Địa chỉ" value={selected?.diaChi || "---"} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// What the doctor writes before any result is back, on the same paper style as the conclusion.
+function InitialExamPaper({ selected, form, onChange, disabled, signedAt, onSign }) {
+  const vital = selected?.sinhHieu || {};
+  const unit = (value, suffix) => (value ? `${value} ${suffix}` : "---");
+  const field = { onChange, disabled, multiline: true, wide: true };
+  return (
+    <div className="rounded-sm border border-slate-300 bg-white p-6 shadow-inner">
+      <PaperHeader selected={selected} title="Phiếu khám bệnh" />
+      <div className="space-y-5 text-sm text-slate-900">
+        <PaperPatient selected={selected} />
+        <div>
+          <div className="mb-2 font-bold uppercase">II. Lý do khám và sinh hiệu</div>
+          <div className="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <PaperInfoLine label="Lý do khám" value={selected?.lyDoKham || "---"} />
+            </div>
+            <PaperInfoLine label="Mạch" value={unit(vital.mach, "lần/phút")} />
+            <PaperInfoLine label="Huyết áp" value={unit(vital.huyetAp, "mmHg")} />
+            <PaperInfoLine label="Nhiệt độ" value={unit(vital.nhietDo, "°C")} />
+            <PaperInfoLine label="SpO2" value={unit(vital.spo2, "%")} />
+          </div>
+        </div>
+        <div>
+          <div className="mb-2 font-bold uppercase">III. Khám ban đầu</div>
+          <div className="grid grid-cols-1 gap-y-3">
+            <PaperLineField {...field} label="Kết quả khám lâm sàng" name="ket_qua" value={form.ket_qua} maxLength={255} />
+            <PaperLineField {...field} label="Chẩn đoán sơ bộ" name="chan_doan_so_bo" value={form.chan_doan_so_bo} maxLength={255} />
+            <PaperLineField {...field} label="Bệnh kèm theo" name="benh_kem_theo" value={form.benh_kem_theo} maxLength={500} />
+            <PaperLineField {...field} label="Ghi chú" name="ghi_chu" value={form.ghi_chu} />
+          </div>
+        </div>
+      </div>
+      <div className="mt-8 flex justify-end text-sm">
+        <div className="min-w-64 text-center">
+          {signedAt && <div className="text-xs text-slate-600">{new Date(signedAt).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" })}</div>}
+          <div className="font-bold uppercase">Bác sĩ khám bệnh</div>
+          {signedAt && selected?.bacSi?.sampleSignature
+            ? <img src={selected.bacSi.sampleSignature} alt="Chữ ký mẫu" className="mx-auto h-20 max-w-full" />
+            : <div className="h-6" />}
+          <div className="font-semibold">{selected?.bacSi?.hoTen || "---"}</div>
+          {!disabled && (
+            <button type="button" onClick={() => onSign(!signedAt)}
+              className={`mt-3 inline-flex h-9 items-center gap-2 rounded-md px-3 font-semibold transition ${signedAt ? "text-red-700 hover:bg-red-50" : "bg-violet-600 text-white hover:bg-violet-700"}`}>
+              {signedAt ? <X className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
+              {signedAt ? "Hủy ký" : "Ký phiếu khám bệnh"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -2036,7 +2219,7 @@ export function ActionButton({ icon: Icon, label, onClick, disabled, tone = "blu
   );
 }
 
-function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChange, benhOptions, onSearchBenh, disabled, errors = {}, onSign, onCancelSign, hidePreliminary }) {
+function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChange, benhOptions, onSearchBenh, disabled, errors = {}, onSign, onCancelSign }) {
   const key = treatmentKey(form.hinhThucDieuTri);
   const isFollowUp = key === "HEN_KHAM";
   const isAdmission = key === "NHAP_VIEN";
@@ -2051,54 +2234,33 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
         : isNoExam
           ? "Đóng hồ sơ không khám"
           : "Kết luận cho về";
-  const paperTitleText = paperTitle.toLocaleUpperCase("vi-VN").normalize("NFC");
   const signedDoctorName = form.bacSiKy || selected?.bacSi?.hoTen || selected?.bacSi?.ten || "Bác sĩ điều trị";
-  const today = new Date().toLocaleDateString("vi-VN");
 
   return (
     <div className="space-y-3">
       <div className="rounded-xl border border-sky-100 bg-white p-3 shadow-sm">
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.2fr_0.8fr]">
           <PaperField label="Hướng điều trị" name="hinhThucDieuTri" value={form.hinhThucDieuTri} onChange={onChange} as="select" required error={errors.huong_xu_tri} disabled={disabled}>
+            <option value="" disabled>Chọn hướng điều trị</option>
             {treatmentOptions.map((item) => <option key={item}>{item}</option>)}
           </PaperField>
-          <PaperField label="Kết quả" name="ketQua" value={form.ketQua} onChange={onChange} as="select" required error={errors.ket_qua} disabled={disabled}>
+          <PaperField label="Kết quả" name="ketQua" value={form.ketQua} onChange={onChange} as="select" required error={errors.ketQua} disabled={disabled}>
+            <option value="" disabled>Chọn kết quả</option>
             {treatmentResults.map((item) => <option key={item}>{item}</option>)}
           </PaperField>
         </div>
       </div>
 
+      {!form.hinhThucDieuTri ? (
+        <p className="rounded-xl border border-dashed border-slate-300 bg-white px-4 py-8 text-center text-sm text-slate-600">
+          Chọn hướng điều trị để mở đúng giấy. Nội dung khám ban đầu tự chuyển sang giấy đó.
+        </p>
+      ) : (
       <div className="rounded-sm border border-slate-300 bg-white p-6 shadow-inner">
-        <div className="flex flex-wrap items-start justify-between gap-4 text-sm text-slate-800">
-          <div>
-            <div className="text-lg font-bold uppercase">Phòng khám đa khoa</div>
-            <div className="text-xs text-slate-500">Hệ thống quản lý khám bệnh</div>
-            <div className="mt-3">Khoa/phòng: <b>{selected?.phong?.tenPhong || "---"}</b></div>
-          </div>
-          <div className="text-right text-xs leading-5 text-slate-600">
-            <div>Ngày lập: {today}</div>
-            <div>Mã BN: {selected?.maBenhNhan || "---"}</div>
-            <div>Mã HS: {selected?.maHoSo || "---"}</div>
-          </div>
-        </div>
-
-        <div className="my-5 border-y border-slate-300 py-3 text-center">
-          <div className="text-2xl font-black tracking-wide text-slate-950">{paperTitleText}</div>
-        </div>
+        <PaperHeader selected={selected} title={paperTitle} />
 
         <div className="space-y-5 text-sm text-slate-900">
-          <div>
-            <div className="mb-2 font-bold uppercase">I. Hành chính</div>
-            <div className="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
-              <PaperInfoLine label="Họ tên" value={selected?.hoTen || "---"} />
-              <PaperInfoLine label="Giới tính" value={selected?.gioiTinh || "---"} />
-              <PaperInfoLine label="Ngày sinh" value={selected?.ngaySinh || "---"} />
-              <PaperInfoLine label="Số điện thoại" value={selected?.soDienThoai || "---"} />
-              <div className="md:col-span-2">
-                <PaperInfoLine label="Địa chỉ" value={selected?.diaChi || "---"} />
-              </div>
-            </div>
-          </div>
+          <PaperPatient selected={selected} />
 
           <div>
             <div className="mb-2 font-bold uppercase">II. Thông tin khám bệnh lần này</div>
@@ -2114,8 +2276,8 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
             <div>
               <div className="mb-2 font-bold uppercase">III. Chẩn đoán và kết quả khám</div>
               <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
-                {!hidePreliminary && <PaperLineField label="Chẩn đoán sơ bộ" name="chan_doan_so_bo" value={examForm.chan_doan_so_bo} onChange={onExamChange} multiline disabled={disabled} wide />}
-                <PaperLineField label="Kết quả khám" name="ket_qua" value={examForm.ket_qua} onChange={onExamChange} multiline required error={errors.ket_qua} disabled={disabled} wide />
+                <PaperLineField label="Chẩn đoán sơ bộ" name="chan_doan_so_bo" value={examForm.chan_doan_so_bo} onChange={onExamChange} multiline disabled={disabled} maxLength={255} wide />
+                <PaperLineField label="Kết quả khám" name="ket_qua" value={examForm.ket_qua} onChange={onExamChange} multiline maxLength={255} required error={errors.ket_qua} disabled={disabled} wide />
                 <PaperLineField label="Chẩn đoán cuối" name="chan_doan_cuoi" value={examForm.chan_doan_cuoi} onChange={onExamChange} multiline required error={errors.chan_doan_cuoi} disabled={disabled} wide />
                 <PaperDiagnosisFields
                   form={examForm}
@@ -2246,6 +2408,7 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }
@@ -2259,9 +2422,9 @@ export function PaperInfoLine({ label, value }) {
   );
 }
 
-function PaperLineField({ label, name, value, onChange, as, type = "text", multiline, children, required, error, min, disabled, wide }) {
+function PaperLineField({ label, name, value, onChange, as, type = "text", multiline, children, required, error, min, maxLength, disabled, wide }) {
   const inputClass =
-    "min-h-8 w-full flex-1 border-0 bg-transparent px-1 py-0 text-sm font-semibold text-slate-950 outline-none disabled:text-slate-500";
+    "min-h-8 w-full flex-1 border-0 bg-transparent px-1 py-0 text-sm font-semibold text-slate-950 outline-none focus:bg-sky-50 disabled:text-slate-500";
 
   return (
     <div className={wide ? "md:col-span-2" : ""} data-error={error ? "true" : undefined}>
@@ -2274,7 +2437,7 @@ function PaperLineField({ label, name, value, onChange, as, type = "text", multi
             {children}
           </select>
         ) : multiline ? (
-          <textarea name={name} value={value} onChange={onChange} disabled={disabled} rows={2} className={`${inputClass} resize-none leading-6`} />
+          <textarea name={name} aria-label={label} value={value} onChange={onChange} disabled={disabled} rows={2} maxLength={maxLength} className={`${inputClass} resize-none leading-6`} />
         ) : type === "date" ? (
           <DatePickerField name={name} value={value} onChange={onChange} min={min} disabled={disabled} className={inputClass} />
         ) : (
@@ -2323,7 +2486,7 @@ function parseDateInput(value) {
 function formatDisplayDate(value) {
   const date = parseDateInput(value);
   if (!date) return "";
-  return date.toLocaleDateString("vi-VN");
+  return date.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
 function sameDate(a, b) {
@@ -2822,8 +2985,8 @@ function PrintBatchPreviewModal({ batch, onClose }) {
       <div className="flex h-[92vh] w-[min(98vw,112rem)] flex-col overflow-hidden rounded-xl border border-purple-100 bg-white shadow-2xl animate-fadeSlide">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-purple-50 via-sky-50 to-emerald-50 px-4 py-3">
           <div className="min-w-0">
-            <div className="text-xs font-semibold uppercase tracking-wide text-purple-600">Xem giấy tờ hợp lệ</div>
-            <div className="text-lg font-black text-slate-950">{items.length} giấy tờ đã sẵn sàng trong trang hiện tại</div>
+            <h2 className="text-lg font-black text-slate-950">{batch?.heading || "In giấy tờ cho bệnh nhân"}</h2>
+            <div className="text-sm text-slate-600">{items.length} giấy tờ đã sẵn sàng</div>
             {!!batch?.missing?.length && (
               <div className="mt-1 max-w-5xl truncate text-xs font-semibold text-amber-700">
                 Chưa in: {batch.missing.join("; ")}
@@ -2831,7 +2994,7 @@ function PrintBatchPreviewModal({ batch, onClose }) {
             )}
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <ActionButton icon={Printer} label={printing ? "Đang in..." : "In tất cả"} onClick={printAll} disabled={!items.length || printing} tone="purple" />
+            <ActionButton icon={Printer} label={printing ? "Đang in..." : items.length > 1 ? `In cả ${items.length} giấy` : "In"} onClick={printAll} disabled={!items.length || printing} tone="purple" />
             <button
               type="button"
               onClick={onClose}
@@ -3118,46 +3281,6 @@ function PdfPreviewModal({ preview, onClose }) {
   );
 }
 
-function PrescriptionClinicalSummary({ selected, tongHop }) {
-  const rooms = tongHop?.rooms || tongHop?.Rooms || [];
-  const currentDiagnosis =
-    selected?.benh?.ma && selected?.benh?.ten
-      ? `${selected.benh.ma} - ${selected.benh.ten}`
-      : selected?.chanDoanCuoi || selected?.chanDoanSoBo || "---";
-  const comorbid =
-    (selected?.benhKemTheoList || [])
-      .map((b) => `${b.ma || b.Ma || ""} ${b.ten || b.Ten || ""}`.trim())
-      .filter(Boolean)
-      .join("; ") || selected?.benhKemTheo || "---";
-
-  return (
-    <div className="rounded-xl border border-amber-200 bg-gradient-to-r from-amber-50 via-white to-emerald-50 p-4 shadow-sm">
-      <div className="grid gap-3 md:grid-cols-4">
-        <div>
-          <div className="text-xs font-bold uppercase text-slate-500">Chẩn đoán cuối</div>
-          <div className="mt-1 font-semibold text-slate-900">{currentDiagnosis}</div>
-        </div>
-        <div>
-          <div className="text-xs font-bold uppercase text-slate-500">Bệnh kèm theo</div>
-          <div className="mt-1 font-semibold text-slate-900">{comorbid}</div>
-        </div>
-        <div>
-          <div className="text-xs font-bold uppercase text-slate-500">Đơn trong hồ sơ/ngày</div>
-          <div className="mt-1 font-semibold text-emerald-700">
-            {tongHop?.totalPrescriptions ?? tongHop?.TotalPrescriptions ?? 0}/{tongHop?.totalRooms ?? tongHop?.TotalRooms ?? rooms.length} phòng
-          </div>
-        </div>
-        <div>
-          <div className="text-xs font-bold uppercase text-slate-500">Trạng thái in đơn tổng</div>
-          <div className={`mt-1 font-semibold ${tongHop?.canPrintTongHop === false ? "text-amber-700" : "text-emerald-700"}`}>
-            {tongHop?.canPrintTongHop === false ? "Còn phòng chưa kết luận" : "Sẵn sàng"}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function DonTongHopMini({ tongHop }) {
   const rooms = tongHop?.rooms || tongHop?.Rooms || [];
   if (!rooms.length) return null;
@@ -3207,80 +3330,122 @@ function DonTongHopMini({ tongHop }) {
   );
 }
 
-function DonThuoc({ donThuoc, tongHop, onEditThuoc, onDeleteThuoc, canEdit = false, canDelete = false }) {
-  if (!donThuoc) {
-    return (
-      <div className="space-y-3">
-        <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-8 text-center text-sm text-slate-400">
-          Chưa có đơn thuốc.
-        </div>
-        <DonTongHopMini tongHop={tongHop} />
-      </div>
-    );
-  }
+const DOSE_TIMES = [["sang", "Sáng"], ["trua", "Trưa"], ["chieu", "Chiều"], ["toi", "Tối"], ["khuya", "Khuya"]];
+
+// The prescription on the same paper style as the other forms.
+function PrescriptionTab({ selected, form, disease, don, tongHop, actions, onEditThuoc, onDeleteThuoc, canEdit, canDelete }) {
+  const drugs = don?.chiTiet || [];
+  const rooms = tongHop?.rooms || tongHop?.Rooms || [];
+  const issues = don?.printIssues || [];
+  // Night doses are rare, so that column only shows when one is prescribed.
+  const times = DOSE_TIMES.filter(([key]) => key !== "khuya" || drugs.some((drug) => drug.khuya > 0));
+  const finalDiagnosis = diagnosisLabel(disease, form.chan_doan_cuoi);
+  const showActions = canEdit || canDelete;
+  const editable = (drug) => !drug.daThanhToan && drug.canEdit !== false;
 
   return (
     <div className="space-y-3">
-    <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm">
-        <div className="font-bold text-slate-800">
-          Ngày kê: {donThuoc.ngayKe ? new Date(donThuoc.ngayKe).toLocaleString("vi-VN") : "---"}
+      <div className="sticky -top-4 z-20 flex items-center gap-2 rounded-xl border border-sky-100 bg-white p-3 shadow-sm">
+        <div role="status" className="min-w-0 flex-1 text-sm text-slate-700">
+          <b>{drugs.length ? `Đã kê ${drugs.length} thuốc` : don ? "Đơn chỉ có lời dặn" : "Chưa kê đơn"}</b>
+          {issues.length > 0 && <span className="block text-amber-800">Chưa in chính thức được: {issues.join(", ")}.</span>}
         </div>
-        <div className="text-slate-500">Số ngày uống: {donThuoc.soNgayUong || "---"}</div>
-        <div className="text-slate-500">Ghi chú: {donThuoc.ghiChu || "---"}</div>
+        {actions}
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-white text-xs uppercase tracking-wide text-slate-500">
-            <tr>
-              <th className="p-3 text-left">Thuốc</th>
-              <th className="p-3 text-center">SL</th>
-              <th className="p-3 text-center">Đơn vị</th>
-              <th className="p-3 text-center">Sáng</th>
-              <th className="p-3 text-center">Trưa</th>
-              <th className="p-3 text-center">Chiều</th>
-              <th className="p-3 text-center">Tối</th>
-              <th className="p-3 text-left">Ghi chú</th>
-              <th className="p-3 text-center">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {donThuoc.chiTiet?.map((t) => (
-              <tr key={t.id} className="border-t border-slate-100 hover:bg-sky-50/50">
-                <td className="p-3">
-                  <div className="font-semibold text-slate-800">{t.tenThuoc}</div>
-                  <div className="text-xs text-slate-500">ID thuốc: {t.idThuoc}</div>
-                </td>
-                <td className="p-3 text-center">{t.soLuong}</td>
-                <td className="p-3 text-center">{t.donVi}</td>
-                <td className="p-3 text-center">{t.sang}</td>
-                <td className="p-3 text-center">{t.trua}</td>
-                <td className="p-3 text-center">{t.chieu}</td>
-                <td className="p-3 text-center">{t.toi}</td>
-                <td className="p-3 text-slate-600">{t.ghiChu || "---"}</td>
-                <td className="p-3">
-                  <div className="flex items-center justify-center gap-2">
-                    <button type="button" disabled={!canEdit || t.daThanhToan || t.canEdit === false} className="rounded p-1.5 text-sky-600 hover:bg-sky-50 disabled:cursor-not-allowed disabled:text-slate-300" onClick={() => onEditThuoc(t)} title={!canEdit ? "Chỉ có quyền xem" : t.daThanhToan ? "Thuốc đã thanh toán, không thể sửa" : "Sửa thuốc"}>
-                      <Pencil className="h-4 w-4" />
-                    </button>
-                    <button type="button" disabled={!canDelete || t.daThanhToan || t.canEdit === false} className="rounded p-1.5 text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:text-slate-300" onClick={() => onDeleteThuoc(t)} title={!canDelete ? "Chưa có quyền xóa" : t.daThanhToan ? "Thuốc đã thanh toán, không thể xóa" : "Xóa thuốc"}>
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="rounded-sm border border-slate-300 bg-white p-6 text-sm text-slate-900 shadow-inner">
+        <div className="mb-4 grid grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-slate-300 pb-3">
+          <div className="text-xs leading-5 text-slate-600">
+            <div className="font-bold text-slate-900">Phòng khám đa khoa TIUV</div>
+            <div>{selected?.phong?.tenPhong || "---"}</div>
+          </div>
+          <h2 className="text-2xl font-black tracking-wide text-slate-950">ĐƠN THUỐC</h2>
+          <div className="text-right text-xs leading-5 text-slate-600">
+            {don?.ngayKe && <div>Ngày kê: {new Date(don.ngayKe).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" })}</div>}
+            <div>Mã BN: {selected?.maBenhNhan || "---"}</div>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
+          <PaperInfoLine label="Họ tên" value={selected?.hoTen || "---"} />
+          <PaperInfoLine label="Ngày sinh" value={[formatDisplayDate(String(selected?.ngaySinh || "").slice(0, 10)), selected?.gioiTinh].filter(Boolean).join(", ") || "---"} />
+          <div className="md:col-span-2"><PaperInfoLine label={finalDiagnosis ? "Chẩn đoán" : "Chẩn đoán sơ bộ"} value={finalDiagnosis || form.chan_doan_so_bo?.trim() || "---"} /></div>
+          {form.benh_kem_theo?.trim() && <div className="md:col-span-2"><PaperInfoLine label="Bệnh kèm theo" value={form.benh_kem_theo.trim()} /></div>}
+        </div>
+
+        {drugs.length > 0 ? (
+          <div className="mt-5 overflow-x-auto">
+            <table className="w-full border-collapse">
+              <thead>
+                <tr className="border-y border-slate-300 bg-slate-50 text-slate-700">
+                  <th className="w-8 px-1 py-2.5 text-center font-semibold">#</th>
+                  <th className="px-2 py-2.5 text-left font-semibold">Thuốc và cách dùng</th>
+                  {times.map(([key, label]) => <th key={key} className="w-12 px-1 py-2.5 text-center font-semibold">{label}</th>)}
+                  <th className="w-24 px-2 py-2.5 text-right font-semibold">Tổng cộng</th>
+                  {showActions && <th className="w-20"><span className="sr-only">Sửa, xóa</span></th>}
+                </tr>
+              </thead>
+              <tbody>
+                {drugs.map((drug, index) => (
+                  <tr key={drug.id} className="border-b border-slate-200 align-top">
+                    <td className="px-2 py-3 text-center text-slate-600">{index + 1}</td>
+                    <td className="px-2 py-3">
+                      <div className="text-base font-bold text-slate-950">{drugLabel(drug)}</div>
+                      <div className="mt-0.5 text-slate-700">{usageLabel(drug)}</div>
+                      {drug.daThanhToan && <div className="mt-0.5 text-emerald-700">Đã thanh toán, không sửa được</div>}
+                    </td>
+                    {times.map(([key, label]) => (
+                      <td key={key} aria-label={label} className={`px-1 py-3 text-center text-base ${drug[key] > 0 ? "font-bold text-slate-950" : "text-slate-400"}`}>{drug[key] > 0 ? drug[key] : "–"}</td>
+                    ))}
+                    <td className="px-2 py-3 text-right">
+                      <div className="text-base font-bold">{drug.soLuong} <span className="font-normal">{drug.donVi}</span></div>
+                      {drug.soNgayUong > 0 && <div className="mt-0.5 text-slate-700">{drug.soNgayUong} ngày</div>}
+                    </td>
+                    {showActions && (
+                      <td className="whitespace-nowrap px-1 py-2 text-right">
+                        {canEdit && <IconButton icon={Pencil} label={`Sửa ${drug.tenThuoc}`} onClick={() => onEditThuoc(drug)} disabled={!editable(drug)} />}
+                        {canDelete && <IconButton icon={Trash2} label={`Xóa ${drug.tenThuoc}`} onClick={() => onDeleteThuoc(drug)} disabled={!editable(drug)} danger />}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="mt-5 border-y border-dashed border-slate-300 py-10 text-center text-slate-600">
+            {canEdit ? "Đơn chưa có thuốc. Bấm Kê đơn để chọn; bệnh nhân không cần thuốc thì bỏ qua bước này." : "Lượt khám này không kê thuốc."}
+          </p>
+        )}
+
+        {don?.ghiChu && <p className="mt-4"><b>Lời dặn:</b> {don.ghiChu}</p>}
+        <div className="mt-6 flex justify-end">
+          <div className="min-w-64 text-center">
+            <div className="font-bold uppercase">Bác sĩ kê đơn</div>
+            <div className="mt-6 font-semibold">{don?.bacSi?.hoTen || selected?.bacSi?.hoTen || "---"}</div>
+          </div>
+        </div>
       </div>
 
-      <div className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">
-        <FileText className="mr-1 inline h-3.5 w-3.5" />
-        Đơn thuốc hiển thị theo lượt khám hiện tại.
-      </div>
+      {rooms.length > 1 && <DonTongHopMini tongHop={tongHop} />}
     </div>
-    <DonTongHopMini tongHop={tongHop} />
-    </div>
+  );
+}
+
+function drugLabel(drug) {
+  const strength = drug.hamLuongKe?.trim();
+  return strength && !drug.tenThuoc?.toLowerCase().includes(strength.toLowerCase()) ? `${drug.tenThuoc} ${strength}` : drug.tenThuoc;
+}
+
+function usageLabel({ duongDung, ghiChu }) {
+  if (ghiChu?.toLowerCase().startsWith(duongDung?.toLowerCase())) return ghiChu;
+  return [duongDung, ghiChu].filter(Boolean).join(". ") || "Chưa ghi cách dùng";
+}
+
+function IconButton({ icon: Icon, label, onClick, disabled, danger }) {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick} disabled={disabled}
+      className={`inline-flex h-9 w-9 items-center justify-center rounded-md transition disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent ${danger ? "text-red-600 hover:bg-red-50" : "text-sky-700 hover:bg-sky-50"}`}>
+      <Icon className="h-4 w-4" />
+    </button>
   );
 }

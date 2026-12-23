@@ -115,9 +115,19 @@ export async function getDaKham({ idBacSi, idPhong }) {
   return wrap(res);
 }
 
-// Chẩn đoán ban đầu, lưu được khi chưa kết luận.
-export async function updateChanDoanSoBo(idLanKham, chanDoanSoBo) {
-  return wrap(await http.patch(`/api/LanKham/${idLanKham}/chan-doan-so-bo`, { chanDoanSoBo }));
+// Phần khám ban đầu, lưu được khi chưa kết luận.
+export async function updateKhamBanDau(idLanKham, form) {
+  return wrap(await http.patch(`/api/LanKham/${idLanKham}/kham-ban-dau`, {
+    ketQuaKham: form.ket_qua,
+    chanDoanSoBo: form.chan_doan_so_bo,
+    benhKemTheo: form.benh_kem_theo,
+    ghiChu: form.ghi_chu,
+  }));
+}
+
+// Ký hoặc hủy ký phiếu khám bệnh với đúng nội dung đang lưu.
+export async function signPhieuKhamBenh(idLanKham, ky) {
+  return wrap(await http.post(`/api/LanKham/${idLanKham}/phieu-kham-benh/ky`, { ky }));
 }
 
 // 3) CẬP NHẬT KẾT QUẢ KHÁM
@@ -240,6 +250,27 @@ export async function exportTomTatKhamPDF(idLanKham) {
 
   if (res.status < 200 || res.status >= 300) {
     let message = `Không thể in phiếu tóm tắt khám (${res.status}).`;
+    try {
+      const text = await res.data.text();
+      const json = JSON.parse(text);
+      message = json.message || json.error || message;
+    } catch {
+      // Keep fallback.
+    }
+    throw new Error(message);
+  }
+
+  return res.data;
+}
+
+export async function exportPhieuKhamBenhPDF(idLanKham) {
+  const res = await http.get(`/api/LanKham/${idLanKham}/phieu-kham-benh/pdf`, {
+    responseType: "blob",
+    timeout: 30000,
+  });
+
+  if (res.status < 200 || res.status >= 300) {
+    let message = `Không thể in phiếu khám bệnh (${res.status}).`;
     try {
       const text = await res.data.text();
       const json = JSON.parse(text);

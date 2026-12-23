@@ -321,19 +321,22 @@ function RoomWorkspace({ user, idBacSi, idPhong, permission, phongList, chooseRo
       return;
     }
 
+    // Hồ sơ đang mở: tải lại sẽ mất phần kết luận bác sĩ đang nhập.
+    if (row.id === selected?.id && !selected._loadingDetail && selected.trangThai === "DANG_KHAM") return;
+
     setSelectingId(row.id);
 
-    // Đổ một bản tạm ngay để cột bên phải phản hồi tức thì.
+    // Đổ một bản tạm ngay để cột bên phải phản hồi tức thì, không mang theo nội dung của bệnh nhân trước.
     setSelected((old) => ({
-      ...old,
+      ...(old?.id === row.id ? old : {}),
       id: row.id,
       idLanKham: row.id,
-      idBenhNhan: row.idBenhNhan || old?.idBenhNhan || null,
-      hoTen: row.benhNhan || old?.hoTen || "",
-      maBenhNhan: row.maBenhNhan || old?.maBenhNhan || "",
-      maHoSo: row.maHoSo || old?.maHoSo || "",
-      trangThai: row.trangThai || old?.trangThai || "",
-      mucUuTien: row.mucUuTien || old?.mucUuTien || "",
+      idBenhNhan: row.idBenhNhan || null,
+      hoTen: row.benhNhan || "",
+      maBenhNhan: row.maBenhNhan || "",
+      maHoSo: row.maHoSo || "",
+      trangThai: row.trangThai || "",
+      mucUuTien: row.mucUuTien || "",
       _loadingDetail: true,
     }));
 
@@ -516,6 +519,7 @@ function RoomWorkspace({ user, idBacSi, idPhong, permission, phongList, chooseRo
               refresh={async () => {
                 await refreshLists();
                 if (selected?.id) await fetchDonTheoLanKham(selected.id, setDonThuoc);
+                if (selected?.idBenhNhan) fetchLichSuKham(selected.idBenhNhan, setLichSu);
               }}
               onReloadSelected={refreshSelected}
             />
@@ -535,11 +539,11 @@ function RoomWorkspace({ user, idBacSi, idPhong, permission, phongList, chooseRo
           idLanKham={selected?.id}
           idBacSi={idBacSi}
           chanDoanSoBo={chanDoanSoBo}
-          onClose={async (needRefresh) => {
+          onClose={async (needRefresh, { chiDinhIds = [] } = {}) => {
             const currentId = selected?.id;
             setOpenChiDinh(false);
             if (needRefresh) {
-              window.dispatchEvent(new Event("dvkt-updated"));
+              window.dispatchEvent(new CustomEvent("dvkt-updated", { detail: { printOrderIds: chiDinhIds } }));
               // Không tải lại lượt khám: form khám sẽ bị nạp lại và mất nội dung bác sĩ chưa lưu.
               if (currentId) await fetchDonTheoLanKham(currentId, setDonThuoc);
               await refreshLists();

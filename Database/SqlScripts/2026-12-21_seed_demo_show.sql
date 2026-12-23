@@ -115,7 +115,7 @@ DELETE d FROM dbo.lan_kham_dich_vu d JOIN @old o ON o.visit=d.id_lan_kham;
 DELETE d FROM dbo.lan_kham_benh_kem_theo d JOIN @old o ON o.visit=d.id_lan_kham;
 DELETE g FROM dbo.giay_ket_luan_kham g JOIN @old o ON o.visit=g.id_lan_kham;
 DELETE g FROM dbo.giay_hen_kham_lai g JOIN @old o ON o.visit=g.id_lan_kham;
-UPDATE l SET chan_doan_so_bo=NULL FROM dbo.lan_kham l JOIN @old o ON o.visit=l.id;
+UPDATE l SET chan_doan_so_bo=NULL,benh_kem_theo=NULL,ghi_chu=NULL FROM dbo.lan_kham l JOIN @old o ON o.visit=l.id;
 UPDATE h SET chan_doan=NULL FROM dbo.ho_so_benh_an h JOIN @cases s ON s.record=h.id;
 
 DECLARE @demoVisits TABLE(record bigint PRIMARY KEY, visit bigint UNIQUE, vital bigint);

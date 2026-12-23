@@ -52,6 +52,126 @@ public partial class LanKhamController
         return File(data,"application/pdf",$"HenKhamLai-{id}.pdf");
     }
 
+    private static string VitalText(SinhHieu? vital)
+    {
+        if(vital==null)return "";
+        var vitals=new List<string>();
+        void Add(string key,object? value,string unit){if(value!=null)vitals.Add($"{key} {value} {unit}");}
+        Add("Nhiệt độ",vital.NhietDo,"°C");
+        if(vital.HuyetApTamThu.HasValue && vital.HuyetApTamTruong.HasValue)Add("Huyết áp",$"{vital.HuyetApTamThu}/{vital.HuyetApTamTruong}","mmHg");
+        Add("Nhịp tim",vital.NhipTim,"lần/phút");Add("Nhịp thở",vital.NhipTho,"lần/phút");
+        Add("SpO₂",vital.SpO2,"%");Add("Cân nặng",vital.CanNang,"kg");Add("Chiều cao",vital.ChieuCao,"cm");
+        return string.Join("  •  ",vitals);
+    }
+
+    // Chữ ký chỉ có giá trị với đúng nội dung lúc ký: sửa phiếu sau khi ký thì phải ký lại.
+    private async Task<GiayKetLuanKham?> SignedInitialExam(LanKham v)
+    {
+        var paper=await _db.GiayKetLuanKhams.AsNoTracking()
+            .Where(x=>x.IdLanKham==v.Id && x.LoaiGiay==FormRules.InitialExamPaper && x.DaKy && x.IdBacSi==v.IdBacSi)
+            .OrderByDescending(x=>x.Id).FirstOrDefaultAsync();
+        static string Text(string? s)=>s?.Trim()??"";
+        return paper!=null && Text(paper.DauHieuLamSang)==Text(v.KetQuaKham) && Text(paper.ChanDoan)==Text(v.ChanDoanSoBo)
+            && Text(paper.BenhKemTheo)==Text(v.BenhKemTheo) && Text(paper.GhiChu)==Text(v.GhiChu) ? paper : null;
+    }
+
+    public record KyPhieuKhamDto(bool Ky);
+
+    [HttpPost("{id:long}/phieu-kham-benh/ky"),Authorize]
+    public async Task<IActionResult> SignInitialExam(long id,[FromBody] KyPhieuKhamDto dto)
+    {
+        await using var transaction=await _db.Database.BeginTransactionAsync();
+        var v=await _db.LanKhams.FromSqlInterpolated($"SELECT * FROM dbo.lan_kham WITH (UPDLOCK, ROWLOCK) WHERE id = {id}")
+            .Include(x=>x.IdBacSiNavigation).FirstOrDefaultAsync(x=>x.Id==id);
+        if(v==null)return NotFound(new{success=false,message="Không tìm thấy lượt khám."});
+        var error=await EnsureKhamBenhPermissionAsync("sua");
+        if(error!=null)return error;
+        // Không ký thay: chỉ bác sĩ của lượt khám được ký.
+        if(v.IdBacSi==null || GetCurrentUserId()!=v.IdBacSi)
+            return StatusCode(403,new{success=false,message="Chỉ bác sĩ của lượt khám được ký phiếu khám bệnh."});
+        if(IsLockedLanKhamForDoctor(v.TrangThai))
+            return BadRequest(new{success=false,message="Hồ sơ đã khóa, không thể ký lại phiếu khám bệnh."});
+        if(dto.Ky && (string.IsNullOrWhiteSpace(v.KetQuaKham) || string.IsNullOrWhiteSpace(v.ChanDoanSoBo)))
+            return BadRequest(new{success=false,message="Nhập kết quả khám lâm sàng và chẩn đoán sơ bộ trước khi ký."});
+        if(dto.Ky && v.GhiChu?.Trim().Length>1000)
+            return BadRequest(new{success=false,message="Ghi chú trên phiếu khám bệnh tối đa 1000 ký tự."});
+
+        var now=ClinicClock.Now;
+        var paper=await _db.GiayKetLuanKhams.Where(x=>x.IdLanKham==id && x.LoaiGiay==FormRules.InitialExamPaper)
+            .OrderByDescending(x=>x.Id).FirstOrDefaultAsync();
+        if(paper==null)
+        {
+            if(!dto.Ky)return Ok(new{success=true,data=new{signedAt=(DateTime?)null}});
+            paper=new GiayKetLuanKham{IdLanKham=id,LoaiGiay=FormRules.InitialExamPaper,CreatedAt=now};
+            _db.GiayKetLuanKhams.Add(paper);
+        }
+        paper.IdBenhNhan=v.IdBenhNhan;
+        paper.IdBacSi=v.IdBacSi;
+        paper.DauHieuLamSang=v.KetQuaKham?.Trim();
+        paper.ChanDoan=v.ChanDoanSoBo?.Trim();
+        paper.BenhKemTheo=v.BenhKemTheo?.Trim();
+        paper.GhiChu=dto.Ky?v.GhiChu?.Trim():null;
+        paper.DaKy=dto.Ky;
+        paper.BacSiKy=dto.Ky?v.IdBacSiNavigation?.HoTen:null;
+        paper.SignedAt=dto.Ky?now:null;
+        paper.UpdatedAt=now;
+        await _db.SaveChangesAsync();
+        await _audit.WriteAsync(id,dto.Ky?"SIGN_EXAM_FORM":"UNSIGN_EXAM_FORM","GIAY_KET_LUAN_KHAM",paper.Id,
+            duLieuSau:new{paper.DauHieuLamSang,paper.ChanDoan,paper.BenhKemTheo,paper.GhiChu,paper.SignedAt});
+        await transaction.CommitAsync();
+        return Ok(new{success=true,data=new{signedAt=paper.SignedAt}});
+    }
+
+    [HttpGet("{id}/phieu-kham-benh/pdf"),Authorize]
+    public async Task<IActionResult> ExamPdf(long id)
+    {
+        var v=await FormVisit(id);
+        if(v==null)return NotFound();
+        if(!await FormRules.CanPrint(_db,User,v))return Forbid();
+        if(v.IdBenhNhanNavigation==null || v.IdHoSoNavigation?.IdBenhNhan!=v.IdBenhNhan)return Conflict();
+        var concluded=FormRules.Concluded(v);
+        var vital=await FormRules.Vital(_db,v);
+        var a=concluded?await Appointment(v):null;
+        var orders=await _db.ChiDinhDvkts.AsNoTracking()
+            .Where(x=>x.IdLanKham==id && !new[]{"huy","da_huy","cancelled","canceled"}.Contains(x.TrangThai))
+            .OrderBy(x=>x.Id).Select(x=>x.IdDvktNavigation.TenDvkt).ToListAsync();
+        // Sau kết luận, chữ ký trên giấy kết luận xác nhận cả phiếu này.
+        var paper=concluded
+            ? await _db.GiayKetLuanKhams.AsNoTracking()
+                .Where(x=>x.IdLanKham==id && x.LoaiGiay!=FormRules.InitialExamPaper && x.DaKy && x.IdBacSi==v.IdBacSi)
+                .OrderByDescending(x=>x.UpdatedAt ?? x.CreatedAt).FirstOrDefaultAsync()
+            : await SignedInitialExam(v);
+        var reason=string.IsNullOrWhiteSpace(v.LyDo) || v.LyDo=="DANG_KY_DICH_VU"
+            ? ReadMetaString(v.IdHoSoNavigation?.GhiChu,"reasonForVisit") : v.LyDo;
+        var form=new ClinicalForms(HttpContext.RequestServices.GetRequiredService<IConfiguration>());
+        var data=form.Render("PHIẾU KHÁM BỆNH",$"Lượt khám {id}",c=>{
+            Patient(c,v.IdBenhNhanNavigation,v);
+            Section(c,"Lý do khám và sinh hiệu");
+            Field(c,"Thời điểm khám",Time(v.ThoiGianBatDau));
+            Field(c,"Lý do khám",reason);
+            Field(c,"Sinh hiệu",VitalText(vital));
+            Section(c,"Khám ban đầu");
+            Field(c,"Kết quả khám lâm sàng",v.KetQuaKham);
+            Field(c,"Chẩn đoán sơ bộ",v.ChanDoanSoBo);
+            Field(c,"Bệnh kèm theo",v.BenhKemTheo,true);
+            Field(c,"Ghi chú",v.GhiChu,true);
+            if(orders.Count>0){
+                Section(c,"Cận lâm sàng đã chỉ định");
+                for(var i=0;i<orders.Count;i++)Field(c,$"{i+1}.",orders[i]);
+            }
+            if(concluded){
+                Section(c,"Kết luận");
+                Field(c,"Chẩn đoán",FormRules.Diagnosis(v));
+                Field(c,"Hướng xử trí",v.HuongXuTri);
+                Field(c,"Lời dặn",paper?.LoiDan,true);
+                if(a!=null)Field(c,"Hẹn khám lại",$"{Time(a.NgayHen)} · {a.PhongHen}");
+            }
+            Sign(c,"Bác sĩ khám bệnh",v.IdBacSiNavigation?.HoTen,paper?.SignedAt,paper?.IdBacSi);
+        },form.MissingClinic?"Thiếu cấu hình cơ sở":null);
+        Response.Headers.CacheControl="private, no-store";
+        return File(data,"application/pdf",$"PhieuKhamBenh-{id}.pdf");
+    }
+
     [HttpGet("{id}/tom-tat-kham/pdf"),Authorize]
     public async Task<IActionResult> SummaryPdf(long id)
     {
@@ -72,15 +192,7 @@ public partial class LanKhamController
             Field(c,"Thời điểm khám",Time(v.ThoiGianBatDau));
             Field(c,"Bác sĩ khám",v.IdBacSiNavigation?.HoTen);
             Field(c,"Lý do khám",v.LyDo,true);
-            var vitals=new List<string>();
-            void Add(string key,object? value,string unit){if(value!=null)vitals.Add($"{key} {value} {unit}");}
-            if(vital!=null){
-                Add("Nhiệt độ",vital.NhietDo,"°C");
-                if(vital.HuyetApTamThu.HasValue && vital.HuyetApTamTruong.HasValue)Add("Huyết áp",$"{vital.HuyetApTamThu}/{vital.HuyetApTamTruong}","mmHg");
-                Add("Nhịp tim",vital.NhipTim,"lần/phút");Add("Nhịp thở",vital.NhipTho,"lần/phút");
-                Add("SpO₂",vital.SpO2,"%");Add("Cân nặng",vital.CanNang,"kg");Add("Chiều cao",vital.ChieuCao,"cm");
-            }
-            Field(c,"Sinh hiệu",string.Join("  •  ",vitals));
+            Field(c,"Sinh hiệu",VitalText(vital));
             Field(c,"Chẩn đoán",FormRules.Diagnosis(v));
             Field(c,"Bệnh kèm theo",v.BenhKemTheo,true);
             if(orders.Count>0)Section(c,"Cận lâm sàng");

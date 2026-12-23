@@ -78,6 +78,7 @@ export function mapLanKhamDetail(payload) {
     benhKemTheoList: valueOf(d, "benhKemTheoList", "BenhKemTheoList") || [],
     giayHenKhamLai: valueOf(d, "giayHenKhamLai", "GiayHenKhamLai") || null,
     giayKetLuanKham: valueOf(d, "giayKetLuanKham", "GiayKetLuanKham") || null,
+    phieuKhamBenhKyLuc: valueOf(d, "phieuKhamBenhKyLuc", "PhieuKhamBenhKyLuc") || null,
     benhKemTheo: valueOf(d, "benhKemTheo", "BenhKemTheo") || "",
     ghiChu: valueOf(d, "ghiChu", "GhiChu") || "",
     pendingDvktCount: valueOf(d, "pendingDvktCount", "PendingDvktCount") || 0,

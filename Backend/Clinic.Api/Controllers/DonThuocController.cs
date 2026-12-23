@@ -595,7 +595,7 @@ namespace Clinic.Api.Controllers
             var lockedIds = await GetLockedMedicineDetailIds(detailIds);
             var papers = await _db.GiayKetLuanKhams
                 .AsNoTracking()
-                .Where(x => visitIds.Contains(x.IdLanKham))
+                .Where(x => visitIds.Contains(x.IdLanKham) && x.LoaiGiay != FormRules.InitialExamPaper)
                 .OrderByDescending(x => x.CreatedAt)
                 .ToListAsync();
 
@@ -1009,7 +1009,7 @@ namespace Clinic.Api.Controllers
         {
             return await _db.GiayKetLuanKhams
                 .AsNoTracking()
-                .Where(x => x.IdLanKham == idLanKham)
+                .Where(x => x.IdLanKham == idLanKham && x.LoaiGiay != FormRules.InitialExamPaper)
                 .OrderByDescending(x => x.CreatedAt)
                 .FirstOrDefaultAsync();
         }

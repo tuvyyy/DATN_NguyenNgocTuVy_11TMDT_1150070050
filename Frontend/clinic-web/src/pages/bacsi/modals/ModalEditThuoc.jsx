@@ -21,8 +21,14 @@ export default function ModalEditThuoc({ open, onClose, thuoc, onSaved }) {
   // ❗ KHÔNG return null trước useState, dùng fragment
   if (!open) return <></>;
 
-  const onChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
+  // The total follows the doses and the days, as the print check requires.
+  const onChange = ({ target: { name, value } }) => {
+    const next = { ...form, [name]: value };
+    if (name === "soNgayUong" || DOSES.some(([key]) => key === name)) {
+      const perDay = DOSES.reduce((sum, [key]) => sum + Number(next[key] || 0), 0);
+      if (perDay && Number(next.soNgayUong)) next.soLuong = perDay * Number(next.soNgayUong);
+    }
+    setForm(next);
   };
 
   const onSubmit = async () => {
@@ -42,40 +48,32 @@ export default function ModalEditThuoc({ open, onClose, thuoc, onSaved }) {
     }
   };
 
+  const field = (name, label, props = {}) => (
+    <label key={name} className="block text-sm font-medium text-slate-700">
+      {label}
+      <input name={name} type="number" min="0" value={form[name]} onChange={onChange} {...props}
+        className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-base text-slate-950 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-100" />
+    </label>
+  );
+
   return (
-    <div className="fixed inset-0 bg-black/40 flex justify-center items-center z-[9999]">
-      <div className="bg-white w-[420px] p-5 rounded-xl shadow-xl space-y-4 animate-fade">
-
-        <h2 className="text-lg font-bold text-blue-600 border-b pb-2">
-          ✏️ Sửa thuốc: {thuoc.tenThuoc}
-        </h2>
-
-        <div className="grid grid-cols-2 gap-3 text-sm">
-          <input name="soLuong" value={form.soLuong} onChange={onChange} className="input" />
-          <input name="donVi" value={form.donVi} onChange={onChange} className="input" />
-
-          <input name="sang" value={form.sang} onChange={onChange} className="input" />
-          <input name="trua" value={form.trua} onChange={onChange} className="input" />
-          <input name="chieu" value={form.chieu} onChange={onChange} className="input" />
-          <input name="toi" value={form.toi} onChange={onChange} className="input" />
-          <input name="khuya" value={form.khuya} onChange={onChange} className="input" />
-          <input name="soNgayUong" value={form.soNgayUong} onChange={onChange} className="input" />
-
-          <textarea
-            name="ghiChu"
-            value={form.ghiChu}
-            onChange={onChange}
-            className="input col-span-2 h-16"
-          />
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/50 p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="edit-drug-title" className="w-full max-w-xl space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+        <h2 id="edit-drug-title" className="text-lg font-bold text-slate-950">Sửa {thuoc.tenThuoc}</h2>
+        <div className="grid grid-cols-5 gap-2">{DOSES.map(([key, label]) => field(key, label))}</div>
+        <div className="grid grid-cols-3 gap-3">
+          {field("soNgayUong", "Số ngày", { min: 1, max: 30 })}
+          {field("donVi", "Đơn vị", { type: "text" })}
+          {field("soLuong", "Tổng cộng", { min: 1 })}
         </div>
-
-        <div className="flex justify-end gap-2">
-          <button onClick={onClose} className="px-3 py-1 bg-gray-300 rounded">Hủy</button>
-          <button onClick={onSubmit} className="px-3 py-1 bg-blue-600 text-white rounded shadow">
-            Lưu
-          </button>
+        {field("ghiChu", "Hướng dẫn thêm", { type: "text" })}
+        <div className="flex justify-end gap-2 pt-1">
+          <button type="button" onClick={onClose} className="h-10 rounded-lg border border-slate-300 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50">Đóng</button>
+          <button type="button" onClick={onSubmit} className="h-10 rounded-lg bg-sky-700 px-5 text-sm font-semibold text-white hover:bg-sky-800">Lưu</button>
         </div>
       </div>
     </div>
   );
 }
+
+const DOSES = [["sang", "Sáng"], ["trua", "Trưa"], ["chieu", "Chiều"], ["toi", "Tối"], ["khuya", "Khuya"]];
