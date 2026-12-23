@@ -144,6 +144,7 @@ export const FORECAST_CASES = [
 // ======================================================
 
 export const EXAM_CASES = [
+  { id: "so_bo", title: "Khám ban đầu: chẩn đoán sơ bộ", expect: "Chưa kết luận. Bấm \"Lưu và chỉ định CLS\" để chẩn đoán đi theo phiếu." },
   { id: "cho_ve", title: "Đau nửa đầu, cho về", expect: "Đủ thông tin bắt buộc. Lưu kết luận bình thường." },
   { id: "hen_kham", title: "Đau nửa đầu, hẹn khám sau 7 ngày", expect: "Điền sẵn kết luận và giấy hẹn khám. Bác sĩ ký giấy hẹn rồi lưu kết luận." },
   {
@@ -206,6 +207,9 @@ function chooseDisease(options, caseId) {
 }
 
 export function createDemoExam(diseaseOptions = [], caseId = "cho_ve", today = new Date()) {
+  if (caseId === "so_bo") {
+    return { disease: null, form: { chan_doan_so_bo: "Đau đầu kéo dài kèm buồn nôn, theo dõi tổn thương nội sọ" }, followUp: {} };
+  }
   const options = diseaseOptions.filter((item) => item?.id && item?.ten);
   const disease = chooseDisease(options, caseId);
   const name = normalize(disease?.ten || (caseId === "loet_da_day" ? "loet da day" : ""));

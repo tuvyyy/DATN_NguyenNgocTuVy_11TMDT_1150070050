@@ -115,6 +115,11 @@ export async function getDaKham({ idBacSi, idPhong }) {
   return wrap(res);
 }
 
+// Chẩn đoán ban đầu, lưu được khi chưa kết luận.
+export async function updateChanDoanSoBo(idLanKham, chanDoanSoBo) {
+  return wrap(await http.patch(`/api/LanKham/${idLanKham}/chan-doan-so-bo`, { chanDoanSoBo }));
+}
+
 // 3) CẬP NHẬT KẾT QUẢ KHÁM
 export async function updateKetQuaKham(idLanKham, dto) {
   const res = await http.put(`/api/LanKham/${idLanKham}`, dto);

@@ -167,6 +167,12 @@ export default function ModalTraKetQua({ open, onClose, chiDinh, onSaved }) {
               <Info label="Mã người bệnh" value={info?.maBenhNhan || chiDinh?.maBenhNhan || "-"} icon={<Hash size={16} />} />
               <Info label="Dịch vụ kỹ thuật" value={info?.tenDvkt || chiDinh?.tenDvkt || "-"} icon={<Activity size={16} />} />
               <Info label="Mã dịch vụ" value={info?.maDvkt || chiDinh?.maDvkt || "-"} icon={<FileText size={16} />} />
+              {(info?.chanDoan || info?.yeuCau) && (
+                <p className="col-span-2 rounded-lg bg-sky-50 px-3 py-2 text-sm text-slate-800 lg:col-span-4">
+                  <b>Chẩn đoán của bác sĩ khám:</b> {info.chanDoan || "Chưa ghi"}
+                  {info.yeuCau && <><span className="mx-2 text-slate-400">|</span><b>Yêu cầu:</b> {info.yeuCau}</>}
+                </p>
+              )}
             </section>
 
             <div className="grid min-h-0 flex-1 grid-cols-12">

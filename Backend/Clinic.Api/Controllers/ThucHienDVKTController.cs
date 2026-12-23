@@ -160,6 +160,8 @@ namespace DACN.Controllers
                     dv.TenDvkt,
                     dv.MaDvkt,
                     cd.SoLuong,
+                    ChanDoan = cd.ChanDoanChiDinh != null && cd.ChanDoanChiDinh != "" ? cd.ChanDoanChiDinh : lk.ChanDoanSoBo,
+                    YeuCau = cd.GhiChu,
                     Gia = g != null ? g.DonGia : 0,
 
                     // 🔥 Thông tin bệnh nhân
@@ -217,6 +219,8 @@ namespace DACN.Controllers
                     dv.TenDvkt,
                     dv.MaDvkt,
                     cd.SoLuong,
+                    ChanDoan = cd.ChanDoanChiDinh != null && cd.ChanDoanChiDinh != "" ? cd.ChanDoanChiDinh : lk.ChanDoanSoBo,
+                    YeuCau = cd.GhiChu,
                     Gia = g != null ? g.DonGia : 0,
 
                     // 🔥 Thông tin bệnh nhân
@@ -616,6 +620,8 @@ namespace DACN.Controllers
                     cd.Id,
                     dvkt.TenDvkt,
                     cd.IdLanKham,
+                    ChanDoan = string.IsNullOrWhiteSpace(cd.ChanDoanChiDinh) ? cd.IdLanKhamNavigation.ChanDoanSoBo : cd.ChanDoanChiDinh,
+                    YeuCau = cd.GhiChu,
                     BenhNhan = cd.IdLanKhamNavigation.IdBenhNhanNavigation.HoTen,
                     MaBenhNhan = cd.IdLanKhamNavigation.IdBenhNhanNavigation.MaBn,
                     GioiTinh = cd.IdLanKhamNavigation.IdBenhNhanNavigation.GioiTinh,

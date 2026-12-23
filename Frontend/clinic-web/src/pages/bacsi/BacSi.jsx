@@ -284,6 +284,7 @@ function RoomWorkspace({ user, idBacSi, idPhong, permission, phongList, chooseRo
   const [filter, setFilter] = useState("CHO_KHAM");
   const [openKeDon, setOpenKeDon] = useState(false);
   const [openChiDinh, setOpenChiDinh] = useState(false);
+  const [chanDoanSoBo, setChanDoanSoBo] = useState("");
   const [examServiceVisitId, setExamServiceVisitId] = useState(null);
   const [donThuoc, setDonThuoc] = useState(null);
   const [selectingId, setSelectingId] = useState(null);
@@ -378,9 +379,10 @@ function RoomWorkspace({ user, idBacSi, idPhong, permission, phongList, chooseRo
     setOpenKeDon(true);
   }
 
-  function handleOpenChiDinh() {
+  function handleOpenChiDinh(preliminary = "") {
     if (!selected?.id) return toast.error("Chưa chọn lượt khám!");
     if (!permission.canAdd) return toast.warning("Bạn chỉ có quyền xem, không thể thêm chỉ định.");
+    setChanDoanSoBo(preliminary);
     setOpenChiDinh(true);
   }
 
@@ -532,6 +534,7 @@ function RoomWorkspace({ user, idBacSi, idPhong, permission, phongList, chooseRo
           open={openChiDinh}
           idLanKham={selected?.id}
           idBacSi={idBacSi}
+          chanDoanSoBo={chanDoanSoBo}
           onClose={async (needRefresh) => {
             const currentId = selected?.id;
             setOpenChiDinh(false);

@@ -163,6 +163,8 @@ namespace Clinic.Api.Controllers
                 },
                 mucUuTien = ReadMetaString(hs?.GhiChu, "priority"),
                 doiTuongThanhToan = ReadMetaString(hs?.GhiChu, "paymentObject"),
+                // Lý do tiếp đón ghi; lượt cũ chưa có thì lấy từ hồ sơ tiếp đón.
+                lyDoKham = string.IsNullOrWhiteSpace(lk.LyDo) || lk.LyDo == "DANG_KY_DICH_VU" ? ReadMetaString(hs?.GhiChu, "reasonForVisit") : lk.LyDo,
                 phong = lk.IdPhongNavigation == null ? null : new
                 {
                     id = lk.IdPhongNavigation.Id,
@@ -502,6 +504,39 @@ namespace Clinic.Api.Controllers
                 .ToListAsync();
 
             return Ok(new { success = true, data = logs });
+        }
+
+        public record ChanDoanSoBoDto(string? ChanDoanSoBo);
+
+        // Lưu chẩn đoán ban đầu khi đang khám, chưa kết luận. Phiếu cận lâm sàng dùng lại chẩn đoán này.
+        [HttpPatch("{id:long}/chan-doan-so-bo")]
+        [Authorize]
+        public async Task<IActionResult> UpdateChanDoanSoBo(long id, [FromBody] ChanDoanSoBoDto dto)
+        {
+            var diagnosis = dto.ChanDoanSoBo?.Trim();
+            if (diagnosis?.Length > 255)
+                return BadRequest(new { success = false, message = "Chẩn đoán sơ bộ tối đa 255 ký tự." });
+
+            await using var transaction = await _db.Database.BeginTransactionAsync();
+            var kham = await _db.LanKhams
+                .FromSqlInterpolated($"SELECT * FROM dbo.lan_kham WITH (UPDLOCK, ROWLOCK) WHERE id = {id}")
+                .FirstOrDefaultAsync(x => x.Id == id);
+            if (kham == null)
+                return NotFound(new { success = false, message = "Không tìm thấy lượt khám." });
+
+            var permissionError = await EnsureKhamBenhPermissionAsync("sua") ?? await EnsureCanTouchVisit(kham);
+            if (permissionError != null)
+                return permissionError;
+            if (IsLockedLanKhamForDoctor(kham.TrangThai))
+                return BadRequest(new { success = false, message = "Hồ sơ đã khóa, không thể sửa chẩn đoán sơ bộ." });
+
+            var before = kham.ChanDoanSoBo;
+            kham.ChanDoanSoBo = string.IsNullOrWhiteSpace(diagnosis) ? null : diagnosis;
+            await _db.SaveChangesAsync();
+            await _audit.WriteAsync(kham.Id, "SAVE_PRELIMINARY_DIAGNOSIS", "LAN_KHAM", kham.Id,
+                duLieuTruoc: new { ChanDoanSoBo = before }, duLieuSau: new { kham.ChanDoanSoBo });
+            await transaction.CommitAsync();
+            return Ok(new { success = true, message = "Đã lưu chẩn đoán sơ bộ.", data = new { idLanKham = kham.Id, chanDoanSoBo = kham.ChanDoanSoBo } });
         }
 
         [HttpPut("{id}")]

@@ -123,6 +123,8 @@ describe("demoFill", () => {
     expect(followUp).toMatchObject({ hinhThucDieuTri: "Hẹn khám", ngayHen: "2026-12-28", benhKemTheo: "Viêm xoang" });
     expect(followUp.lyDoHen).toBeTruthy();
 
+    expect(Object.keys(createDemoExam(diseases, "so_bo").form)).toEqual(["chan_doan_so_bo"]);
+
     const missing = createDemoExam(diseases, "thieu_chan_doan").form;
     expect(missing).toMatchObject({ chan_doan_cuoi: "", id_benh: "" });
     expect(missing.ket_qua).toBeTruthy();

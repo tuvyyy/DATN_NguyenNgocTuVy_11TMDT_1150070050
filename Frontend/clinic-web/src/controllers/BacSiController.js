@@ -66,6 +66,7 @@ export function mapLanKhamDetail(payload) {
     mucUuTien: valueOf(d, "mucUuTien", "MucUuTien") || "",
     doiTuongThanhToan: valueOf(d, "doiTuongThanhToan", "DoiTuongThanhToan") || "",
 
+    lyDoKham: valueOf(d, "lyDoKham", "LyDoKham") || "",
     trangThai: valueOf(d, "trangThai", "TrangThai") || "",
     sinhHieu: vital,
 

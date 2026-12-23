@@ -17,7 +17,7 @@ const ORDER_FIELDS = [
   { key: "ghiChu", label: "Yêu cầu kiểm tra", maxLength: 250 },
 ];
 
-export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) {
+export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi, chanDoanSoBo = "" }) {
   const [loading, setLoading] = useState(false);
   const [dsDVKT, setDsDVKT] = useState([]);
   const [selected, setSelected] = useState([]);
@@ -25,6 +25,8 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
   const [orderFields,setOrderFields]=useState({});
   const [search, setSearch] = useState("");
   const [animate, setAnimate] = useState(false);
+
+  const fromVisit = chanDoanSoBo.trim() ? { chanDoanChiDinh: chanDoanSoBo.trim() } : {};
 
   async function loadDVKT() {
     setLoading(true);
@@ -55,10 +57,11 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
   function toggleSelect(item) {
     const exists = selected.find((x) => x.id === item.id);
     setSelected(exists ? selected.filter((x) => x.id !== item.id) : [...selected, { ...item, soLuong: 1 }]);
-    // Presentation only: picking a CT fills its required fields; the doctor can still edit them.
-    if (!exists && isDemoFlow() && isCt(item) && !orderFields[item.id]) {
-      setOrderFields({ ...orderFields, [item.id]: createDemoClinicalOrder(item.tenDvkt) });
-    }
+    if (exists || orderFields[item.id]) return;
+    // The order starts from the preliminary diagnosis of the visit; the doctor can still edit it.
+    // Presentation only: picking a CT also fills the request.
+    const sample = isDemoFlow() && isCt(item) ? createDemoClinicalOrder(item.tenDvkt) : {};
+    setOrderFields({ ...orderFields, [item.id]: { ...sample, ...fromVisit } });
   }
 
   // Presentation shortcut: selects the service of the chosen case and fills its order fields.
@@ -80,7 +83,7 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi }) 
       if (!answer.isConfirmed) return;
     }
     setSelected([{ ...service, soLuong: 1 }]);
-    setOrderFields({ [service.id]: createDemoClinicalOrder(service.tenDvkt, demoCase.id) });
+    setOrderFields({ [service.id]: { ...createDemoClinicalOrder(service.tenDvkt, demoCase.id), ...(demoCase.id === "ct_thieu" ? {} : fromVisit) } });
     toast.info(`${demoCase.title}: ${demoCase.expect}`, { autoClose: 6000 });
   }
 

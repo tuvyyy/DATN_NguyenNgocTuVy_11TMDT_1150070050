@@ -43,7 +43,7 @@ import {
 } from "../../../controllers/BacSiController";
 import { deleteThuocInDon, apiDownloadDonThuocPDF } from "../../../api/DonThuocApi";
 import { exportPdfDVKT } from "../../../api/ThucHienDVKTApi";
-import { exportGiayKetLuanKhamPDF, exportPhieuChiDinhXetNghiemPDF, exportTomTatKhamPDF } from "../../../api/BacSiApi";
+import { ensureOk, exportGiayKetLuanKhamPDF, exportPhieuChiDinhXetNghiemPDF, exportTomTatKhamPDF, updateChanDoanSoBo } from "../../../api/BacSiApi";
 import { formatAppointmentDate, formatAppointmentTime } from "../../../utils/appointmentTime";
 import DemoCaseMenu from "../../../components/DemoCaseMenu";
 import MoreMenu from "../../../components/MoreMenu";
@@ -296,6 +296,8 @@ export default function ResultForm({
   const [benhOptions, setBenhOptions] = useState([]);
   const [validationErrors, setValidationErrors] = useState({});
   const selectedIdRef = useRef(null);
+  const savedPreliminary = useRef("");
+  const [savingPreliminary, setSavingPreliminary] = useState(false);
 
   const canAdd = !!permission?.canAdd;
   const canEdit = !!permission?.canEdit;
@@ -377,6 +379,7 @@ export default function ResultForm({
   }, [selected?.id, refreshClinicalOrders]);
 
   useEffect(() => {
+    savedPreliminary.current = selected?.chanDoanSoBo || "";
     setForm({
       chan_doan_so_bo: selected?.chanDoanSoBo || "",
       chan_doan_cuoi: selected?.chanDoanCuoi || "",
@@ -449,11 +452,45 @@ export default function ResultForm({
     }
   };
 
+  // The first diagnosis is saved on its own: the visit is still open and nothing is concluded.
+  // The visit is not reloaded, so what the doctor is typing elsewhere stays.
+  const savePreliminary = async () => {
+    const text = form.chan_doan_so_bo.trim();
+    if (text === savedPreliminary.current.trim()) return true;
+    setSavingPreliminary(true);
+    try {
+      ensureOk(await updateChanDoanSoBo(selected.id, text));
+      savedPreliminary.current = text;
+      return true;
+    } catch (error) {
+      toast.error(error?.response?.data?.message || error?.message || "Chưa lưu được chẩn đoán sơ bộ.");
+      return false;
+    } finally {
+      setSavingPreliminary(false);
+    }
+  };
+
+  const onSavePreliminary = async () => {
+    if (await savePreliminary()) toast.success("Đã lưu chẩn đoán sơ bộ. Lượt khám vẫn đang mở.");
+  };
+
+  // Orders carry the preliminary diagnosis, so save it before leaving the form.
+  const openOrders = async () => {
+    if (canEdit && !readonly && !(await savePreliminary())) return;
+    onOpenChiDinh(form.chan_doan_so_bo.trim());
+  };
+
   // Presentation shortcut: fills the exam and conclusion fields; the doctor still reviews and saves.
   const fillDemoExam = async (demoCase) => {
     if (!selected?.id) return;
     if (!canEdit) return toast.error(noInputPermissionMessage);
     if (readonly) return toast.error("Hồ sơ đã khóa, không thể điền mẫu!");
+    if (demoCase.id === "so_bo") {
+      setForm((old) => ({ ...old, ...createDemoExam([], "so_bo").form }));
+      setActiveTab("kham");
+      toast.info(`${demoCase.title}: ${demoCase.expect}`, { autoClose: 6000 });
+      return;
+    }
     if (form.chan_doan_cuoi?.trim() || form.ket_qua?.trim()) {
       const answer = await Swal.fire({
         icon: "question",
@@ -538,7 +575,8 @@ export default function ResultForm({
       await Swal.fire({
         icon: "warning",
         title: "Thiếu thông tin bắt buộc",
-        html: `<div style="text-align:left">${Object.values(errors).map((msg) => `<div>• ${msg}</div>`).join("")}</div>`,
+        html: `<div style="text-align:left">${Object.values(errors).map((msg) => `<div>• ${msg}</div>`).join("")}
+          <div style="margin-top:12px;font-size:0.9em;color:#475569">Còn chờ cận lâm sàng thì chưa cần kết luận: lưu chẩn đoán sơ bộ ở thẻ Khám bệnh.</div></div>`,
         confirmButtonText: "Bổ sung ngay",
         confirmButtonColor: "#0284c7",
       });
@@ -1392,8 +1430,22 @@ export default function ResultForm({
         <div key={activeTab} className="min-h-full pb-10 animate-fadeSlide">
         {activeTab === "kham" && (
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <section aria-label="Chẩn đoán sơ bộ" className="rounded-xl border border-sky-200 bg-sky-50/60 p-4 shadow-sm xl:col-span-2">
+              <label htmlFor="chan-doan-so-bo" className="text-sm font-bold text-slate-900">Chẩn đoán sơ bộ</label>
+              <p className="mt-0.5 text-xs text-slate-600">Ghi trước khi có kết quả cận lâm sàng. Chẩn đoán này đi theo phiếu chỉ định để kỹ thuật viên nắm bệnh.</p>
+              <textarea id="chan-doan-so-bo" name="chan_doan_so_bo" rows={2} maxLength={255} value={form.chan_doan_so_bo} onChange={onChange} disabled={readonly || !canEdit}
+                placeholder="Ví dụ: Đau đầu kéo dài, theo dõi tổn thương nội sọ"
+                className="mt-2 w-full resize-y rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-100 disabled:bg-slate-100" />
+              {!readonly && (
+                <div className="mt-2 flex flex-wrap justify-end gap-2">
+                  <ActionButton icon={Save} label="Lưu sơ bộ" onClick={onSavePreliminary} disabled={!canEdit || savingPreliminary} tone="neutral" compact />
+                  <ActionButton icon={FlaskConical} label="Lưu và chỉ định CLS" onClick={openOrders} disabled={statusLocked || !canAdd || savingPreliminary} tone="blue" compact />
+                </div>
+              )}
+            </section>
             <div className="xl:col-span-2">
               <TreatmentOutcomePanel
+                hidePreliminary
                 selected={selected}
                 form={followUpForm}
                 onChange={onFollowUpChange}
@@ -1431,7 +1483,7 @@ export default function ResultForm({
                 )}
               </div>
               <ActionButton icon={Printer} label="In phiếu chỉ định" onClick={onPrintChiDinhXetNghiem} disabled={!canExport || !dsDVKT.some(isPrintableInstructionOrder)} tone="purple" />
-              <ActionButton icon={Plus} label="Thêm chỉ định" onClick={onOpenChiDinh} disabled={statusLocked || !canAdd} tone="green" />
+              <ActionButton icon={Plus} label="Thêm chỉ định" onClick={openOrders} disabled={statusLocked || !canAdd} tone="green" />
             </div>
             {!readonly && <DemoContinueCt idLanKham={selected?.id} orders={currentClsOrders} />}
             <DVKTTable
@@ -1639,6 +1691,11 @@ export function PatientSummary({ selected, readonly, isLoading, children }) {
             <HeartPulse className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
             Mạch {vital.mach || "---"} · HA {vital.huyetAp || "---"} · SpO2 {vital.spo2 || "---"}
           </div>
+        )}
+        {selected.lyDoKham && (
+          <p className="mt-1 line-clamp-2 text-sm text-slate-800" title={selected.lyDoKham}>
+            <b>Lý do khám:</b> {selected.lyDoKham}
+          </p>
         )}
         {selected.appointment && (
           <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-sky-800">
@@ -1979,7 +2036,7 @@ export function ActionButton({ icon: Icon, label, onClick, disabled, tone = "blu
   );
 }
 
-function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChange, benhOptions, onSearchBenh, disabled, errors = {}, onSign, onCancelSign }) {
+function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChange, benhOptions, onSearchBenh, disabled, errors = {}, onSign, onCancelSign, hidePreliminary }) {
   const key = treatmentKey(form.hinhThucDieuTri);
   const isFollowUp = key === "HEN_KHAM";
   const isAdmission = key === "NHAP_VIEN";
@@ -2057,7 +2114,7 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
             <div>
               <div className="mb-2 font-bold uppercase">III. Chẩn đoán và kết quả khám</div>
               <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
-                <PaperLineField label="Chẩn đoán sơ bộ" name="chan_doan_so_bo" value={examForm.chan_doan_so_bo} onChange={onExamChange} multiline disabled={disabled} wide />
+                {!hidePreliminary && <PaperLineField label="Chẩn đoán sơ bộ" name="chan_doan_so_bo" value={examForm.chan_doan_so_bo} onChange={onExamChange} multiline disabled={disabled} wide />}
                 <PaperLineField label="Kết quả khám" name="ket_qua" value={examForm.ket_qua} onChange={onExamChange} multiline required error={errors.ket_qua} disabled={disabled} wide />
                 <PaperLineField label="Chẩn đoán cuối" name="chan_doan_cuoi" value={examForm.chan_doan_cuoi} onChange={onExamChange} multiline required error={errors.chan_doan_cuoi} disabled={disabled} wide />
                 <PaperDiagnosisFields

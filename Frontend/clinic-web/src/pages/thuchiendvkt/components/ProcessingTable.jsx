@@ -75,6 +75,7 @@ export default function ProcessingTable({ data = [], loading = false, onComplete
                   <td className="px-4 py-3">
                     <p className="font-bold text-slate-800">{item.tenDvkt || "-"}</p>
                     <p className="mt-0.5 text-xs font-semibold text-slate-400">{item.maDvkt || ""}</p>
+                    {item.chanDoan && <p className="mt-0.5 line-clamp-2 max-w-[280px] text-xs font-medium text-sky-800" title={item.chanDoan}>Chẩn đoán: {item.chanDoan}</p>}
                   </td>
                   <td className="px-4 py-3">
                     <span className="inline-flex rounded bg-[#0077B6]/10 border border-[#0077B6]/20 px-2 py-0.5 text-xs font-bold text-[#0077B6]">

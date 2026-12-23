@@ -253,6 +253,8 @@ namespace DACN.Controllers
             }
 
             var diagnosis=dto.ChanDoanChiDinh?.Trim();
+            // Bác sĩ không ghi riêng thì phiếu dùng chẩn đoán sơ bộ của lượt khám.
+            if(string.IsNullOrEmpty(diagnosis))diagnosis=check.lk!.ChanDoanSoBo?.Trim();
             if(diagnosis?.Length>512 || (FormRules.Template(dvkt)=="CT" &&
                 (string.IsNullOrWhiteSpace(diagnosis) || string.IsNullOrWhiteSpace(dto.GhiChu) || TryGetBacSiId()==null)))
                 return BadRequest(new {message="Cần bác sĩ chỉ định, chẩn đoán (tối đa 512 ký tự) và yêu cầu kiểm tra CT."});

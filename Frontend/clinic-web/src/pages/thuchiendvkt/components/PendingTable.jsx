@@ -87,6 +87,7 @@ export default function PendingTable({ data = [], loading = false, onReceive }) 
                     <td className="px-4 py-3">
                       <p className="font-bold text-slate-800">{item.tenDvkt || "-"}</p>
                       <p className="mt-0.5 text-xs font-semibold text-slate-400">{item.maDvkt || "-"}</p>
+                      {item.chanDoan && <p className="mt-0.5 line-clamp-2 max-w-[280px] text-xs font-medium text-sky-800" title={item.chanDoan}>Chẩn đoán: {item.chanDoan}</p>}
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span className="inline-flex h-6 min-w-6 items-center justify-center rounded bg-slate-100 text-xs font-bold text-slate-600">
