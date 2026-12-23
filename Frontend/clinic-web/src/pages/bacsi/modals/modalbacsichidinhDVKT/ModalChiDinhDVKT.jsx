@@ -1,6 +1,6 @@
 import { finishDemoStep, isDemoFlow } from "../../../../utils/demoFlow";
 import Swal from "sweetalert2";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { Activity } from "lucide-react";
 import { toast } from "react-toastify";
 import DemoCaseMenu from "../../../../components/DemoCaseMenu";
@@ -25,6 +25,7 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi, ch
   const [orderFields,setOrderFields]=useState({});
   const [search, setSearch] = useState("");
   const [animate, setAnimate] = useState(false);
+  const sampleId = useRef(null);
 
   const fromVisit = chanDoanSoBo.trim() ? { chanDoanChiDinh: chanDoanSoBo.trim() } : {};
 
@@ -71,7 +72,8 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi, ch
       Swal.fire("Chưa có dịch vụ phù hợp", `Danh mục chưa có dịch vụ cho case "${demoCase.title}". Vui lòng chọn dịch vụ thủ công.`, "info");
       return;
     }
-    if (selected.some((dv) => dv.id !== service.id)) {
+    // Switching between samples needs no question; services the doctor picked still do.
+    if (selected.some((dv) => dv.id !== service.id && dv.id !== sampleId.current)) {
       const answer = await Swal.fire({
         icon: "question",
         title: "Thay các dịch vụ đang chọn bằng case mẫu?",
@@ -82,6 +84,7 @@ export default function ModalChiDinhDVKT({ open, onClose, idLanKham, idBacSi, ch
       });
       if (!answer.isConfirmed) return;
     }
+    sampleId.current = service.id;
     setSelected([{ ...service, soLuong: 1 }]);
     setOrderFields({ [service.id]: { ...createDemoClinicalOrder(service.tenDvkt, demoCase.id), ...(demoCase.id === "ct_thieu" ? {} : fromVisit) } });
     toast.info(`${demoCase.title}: ${demoCase.expect}`, { autoClose: 6000 });

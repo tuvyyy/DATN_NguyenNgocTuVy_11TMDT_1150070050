@@ -64,16 +64,19 @@ Dùng dữ liệu giả lập trên DACN. Kiểm tra các đơn trước khi lư
 | Kê đơn | Dị ứng | Với DEMO-SHOW-A hoặc DEMO-SHOW-B, chặn Penicillin. |
 | Kê đơn | Chống chỉ định | Sau ca khám Loét dạ dày, chặn Ibuprofen khi kiểm tra đơn dù chưa lưu chẩn đoán. |
 | Kê đơn | Thuốc hết hạn | Amoxicillin 500mg ID 2 vẫn hiển thị, bị chặn vì hết hạn 30/06/2026. |
-| Khám | Viêm họng cho về | Đủ thông tin, lưu được kết luận cho về. |
+| Khám | Đau nửa đầu, cho về | Kết quả bình thường. Bác sĩ ký rồi lưu kết luận cho về. |
+| Khám | Viêm xoang, cho về | Dùng khi CT hoặc X-quang trả kết quả bất thường. |
+| Khám | Nhập viện, chuyển viện | Điền đủ giấy vào viện hoặc giấy chuyển tuyến, ký rồi lưu. |
+| Khám | Không khám | Ghi lý do rồi đóng hồ sơ. Lượt đã thanh toán bị chặn. |
 | Khám | Loét dạ dày | Chọn bệnh B003 để thử chống chỉ định khi kê đơn. |
 | Khám | Hẹn tái khám 7 ngày | Điền giấy hẹn sau 7 ngày, bác sĩ ký rồi lưu kết luận. |
 | Khám | Thiếu chẩn đoán cuối | Chặn lưu kết luận và yêu cầu nhập chẩn đoán cuối. |
-| Chỉ định | CT ngực | Lưu khi đủ chẩn đoán và yêu cầu. KTV thấy chỉ định sau khi thu tiền. |
+| Chỉ định | X-quang xoang | KTV thấy chỉ định sau khi thu tiền, không cần bác sĩ đọc CT xác nhận. |
 | Chỉ định | CT sọ não | Lưu khi đủ thông tin. Bác sĩ đọc CT phải xác nhận trước khi gửi kết quả. |
 | Chỉ định | Xét nghiệm máu | Sau thanh toán, KTV nhập chỉ số và hệ thống đánh giá theo khoảng tham chiếu. |
 | Chỉ định | CT thiếu chẩn đoán | Chặn lưu và yêu cầu bổ sung chẩn đoán chỉ định. |
 | Kết quả | Bình thường | Mẫu CT không có tổn thương, các chỉ số xét nghiệm trong khoảng tham chiếu. |
-| Kết quả | Bất thường | Mẫu CT ghi nhận tổn thương, chỉ số xét nghiệm ngoài ngưỡng được đánh dấu. |
+| Kết quả | Bất thường | Mẫu CT và X-quang xoang ghi nhận viêm xoang, chỉ số xét nghiệm ngoài ngưỡng được đánh dấu. |
 
 Ngưỡng cảnh báo và quy cách thuốc giả lập chỉ dùng cho trình diễn. Xem [báo cáo DACN](Database/Bao-cao-DACN.md) để biết giả định và kết quả kiểm tra.
 

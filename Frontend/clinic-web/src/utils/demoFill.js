@@ -64,6 +64,14 @@ const DEMO_PATIENT_NAMES = [
 // The demo room is neurosurgery, so every role tells the same story: headache, then head CT, then migraine.
 const DEMO_VISIT_REASON = "Đau đầu kéo dài, kèm buồn nôn";
 
+// Printed on every paper, so the samples need one.
+const DEMO_ADDRESS = {
+  dia_chi_duong: "48 Đường Lê Lợi",
+  dia_chi_xa: "Phường Bến Thành",
+  dia_chi_huyen: "Quận 1",
+  dia_chi_tinh: "Hồ Chí Minh",
+};
+
 export function createDemoIntake(caseId = "moi_hop_le", today = new Date(), random = Math.random) {
   const randomInt = (min, max) => min + Math.floor(random() * (max - min + 1));
   const pad = (value) => String(value).padStart(2, "0");
@@ -91,7 +99,8 @@ export function createDemoIntake(caseId = "moi_hop_le", today = new Date(), rand
       cccd: `00000${digits}`,
       so_dien_thoai: `030${digits}`,
       email: `benhnhan.${digits}@example.invalid`,
-      ly_do_kham: elderly ? "Chóng mặt, mệt mỏi" : DEMO_VISIT_REASON,
+      ...DEMO_ADDRESS,
+      ly_do_kham: DEMO_VISIT_REASON,
       ...(elderly ? { muc_uu_tien: "Ưu tiên" } : {}),
       ghi_chu_tiep_don: "Bệnh nhân mẫu dùng để trình diễn.",
     },
@@ -144,18 +153,15 @@ export const FORECAST_CASES = [
 // ======================================================
 
 export const EXAM_CASES = [
-  { id: "so_bo", title: "Khám ban đầu, chờ cận lâm sàng", expect: "Chưa kết luận. Bấm \"Lưu và chỉ định CLS\" để chẩn đoán đi theo phiếu." },
-  { id: "cho_ve", title: "Đau nửa đầu, cho về", expect: "Đủ giấy kết luận và lời dặn. Bác sĩ ký rồi lưu." },
-  { id: "hen_kham", title: "Đau nửa đầu, hẹn khám sau 7 ngày", expect: "Đủ phiếu hẹn khám lại: ngày, giờ, phòng. Bác sĩ ký rồi lưu." },
-  { id: "nhap_vien", title: "Đau đầu nặng, nhập viện", expect: "Đủ giấy khám bệnh vào viện: lý do và khoa điều trị." },
-  { id: "chuyen_vien", title: "Đau đầu nặng, chuyển viện", expect: "Đủ giấy chuyển tuyến: nơi nhận, lý do, phương tiện." },
-  { id: "khong_kham", title: "Bệnh nhân xin về, không khám", expect: "Lưu xong đóng hồ sơ, hủy chỉ định còn chờ. Lượt đã thanh toán thì bị chặn." },
-  {
-    id: "loet_da_day",
-    title: "Loét dạ dày do thuốc giảm đau",
-    expect: "Dùng trước case kê đơn \"Chống chỉ định\": kê Ibuprofen sẽ bị chặn.",
-  },
-  { id: "thieu_chan_doan", title: "Thiếu chẩn đoán cuối", expect: "Bấm ký hoặc lưu đều bị chặn, báo thiếu chẩn đoán cuối và mã bệnh." },
+  { id: "so_bo", title: "Khám ban đầu, chờ cận lâm sàng", expect: "Chưa kết luận. Bấm \"Lưu và chỉ định CLS\"." },
+  { id: "cho_ve", title: "Đau nửa đầu, cho về", expect: "Kết quả bình thường. Ký rồi lưu." },
+  { id: "hen_kham", title: "Đau nửa đầu, hẹn khám sau 7 ngày", expect: "Đủ ngày, giờ, phòng hẹn. Ký rồi lưu." },
+  { id: "viem_xoang", title: "Viêm xoang, cho về", expect: "Dùng khi kết quả chụp bất thường." },
+  { id: "nhap_vien", title: "Đau đầu nặng, nhập viện", expect: "Đủ lý do và khoa điều trị. Ký rồi lưu." },
+  { id: "chuyen_vien", title: "Đau đầu nặng, chuyển viện", expect: "Đủ nơi nhận, lý do, phương tiện." },
+  { id: "khong_kham", title: "Bệnh nhân xin về, không khám", expect: "Lượt đã thanh toán thì bị chặn." },
+  { id: "loet_da_day", title: "Loét dạ dày do thuốc giảm đau", expect: "Chọn trước case kê đơn \"Chống chỉ định\"." },
+  { id: "thieu_chan_doan", title: "Thiếu chẩn đoán cuối", expect: "Bấm ký hoặc lưu đều bị chặn." },
 ];
 
 // Diagnosis templates keyed by words found in the disease name.
@@ -168,8 +174,8 @@ const EXAM_TEMPLATES = [
   },
   {
     keys: ["xoang", "mui"],
-    soBo: "Theo dõi viêm xoang",
-    ketQua: "Niêm mạc mũi phù nề, ấn điểm xoang hàm đau nhẹ. Không sốt.",
+    soBo: "Đau đầu kèm buồn nôn, theo dõi viêm xoang",
+    ketQua: "Đau đầu vùng trán, kèm buồn nôn. Ấn điểm xoang hàm và xoang trán đau. Không sốt. Không dấu thần kinh khu trú.",
     loiDan: "Rửa mũi nước muối sinh lý ngày 2 lần. Tránh khói bụi, tái khám sau 7 ngày nếu không đỡ.",
   },
   {
@@ -203,6 +209,7 @@ const PREFERRED_DISEASES = ["viem hong", "viem xoang", "viem tai giua", "di ung"
 
 function chooseDisease(options, caseId) {
   if (caseId === "loet_da_day") return options.find((item) => normalize(item.ten).includes("loet da day")) || null;
+  if (caseId === "viem_xoang") return options.find((item) => normalize(item.ten).includes("viem xoang")) || null;
   const migraine = options.find((item) => normalize(item.ten).includes("dau nua dau"));
   if (migraine) return migraine;
   const preferred = options.filter((item) => PREFERRED_DISEASES.some((key) => normalize(item.ten).includes(key)));
@@ -223,7 +230,7 @@ export function createDemoExam(diseaseOptions = [], caseId = "cho_ve", today = n
       disease: null,
       form: {
         ket_qua: "Tỉnh, tiếp xúc tốt. Đau đầu từng cơn kèm buồn nôn. Không dấu thần kinh khu trú. Cổ mềm.",
-        chan_doan_so_bo: "Đau đầu kéo dài kèm buồn nôn, theo dõi tổn thương nội sọ",
+        chan_doan_so_bo: "Đau đầu kéo dài kèm buồn nôn, chưa rõ nguyên nhân",
         benh_kem_theo: "Chưa ghi nhận bệnh nền",
       },
       followUp: {},
@@ -243,7 +250,7 @@ export function createDemoExam(diseaseOptions = [], caseId = "cho_ve", today = n
   }
   const options = diseaseOptions.filter((item) => item?.id && item?.ten);
   const disease = chooseDisease(options, caseId);
-  const name = normalize(disease?.ten || (caseId === "loet_da_day" ? "loet da day" : ""));
+  const name = normalize(disease?.ten || { loet_da_day: "loet da day", viem_xoang: "viem xoang" }[caseId]);
   const template = EXAM_TEMPLATES.find((item) => item.keys.some((key) => name.includes(key))) || GENERIC_EXAM;
   const diagnosis = disease?.ten || template.soBo;
 
@@ -454,20 +461,20 @@ export function createDemoPrescription(drugList = []) {
 
 export const ORDER_CASES = [
   { id: "ct_so_nao", title: "CT sọ não", expect: "Đủ chẩn đoán và yêu cầu. Kết quả cần bác sĩ đọc CT xác nhận." },
-  { id: "ct_nguc", title: "CT ngực", expect: "Đủ chẩn đoán và yêu cầu. KTV chỉ thấy chỉ định sau khi thu ngân thu tiền." },
+  { id: "xq_xoang", title: "X-quang xoang", expect: "Không phải CT, không cần bác sĩ đọc CT xác nhận." },
   { id: "xet_nghiem", title: "Xét nghiệm máu tổng quát", expect: "Dịch vụ không phải CT. KTV nhập chỉ số, hệ thống tự đánh giá." },
   { id: "ct_thieu", title: "CT thiếu chẩn đoán chỉ định", expect: "Bấm lưu bị chặn: CT bắt buộc có chẩn đoán và yêu cầu kiểm tra." },
 ];
 
 const ORDER_SERVICE_CODES = {
-  ct_nguc: [/^CDHA-CT-NGUC/i, /^CDHA-CT-/i],
+  xq_xoang: [/^CDHA-XQ-SINH/i],
   ct_so_nao: [/^CDHA-CT-SO/i, /^CDHA-CT-/i],
   xet_nghiem: [/^XN-MAU-TONGQUAT/i, /^XN-/i],
   ct_thieu: [/^CDHA-CT-SO/i, /^CDHA-CT-/i],
 };
 
-export function findDemoOrderService(services = [], caseId = "ct_nguc") {
-  for (const pattern of ORDER_SERVICE_CODES[caseId] || ORDER_SERVICE_CODES.ct_nguc) {
+export function findDemoOrderService(services = [], caseId = "ct_so_nao") {
+  for (const pattern of ORDER_SERVICE_CODES[caseId] || ORDER_SERVICE_CODES.ct_so_nao) {
     const service = services.find((item) => pattern.test(item.maDvkt || ""));
     if (service) return service;
   }
@@ -478,6 +485,9 @@ export function createDemoClinicalOrder(serviceName = "", caseId = "") {
   const name = normalize(serviceName);
   if (caseId === "xet_nghiem" || name.includes("xet nghiem")) {
     return { chanDoanChiDinh: "Đau đầu kéo dài, tìm nguyên nhân thiếu máu", ghiChu: "Lấy máu tĩnh mạch, đánh giá hồng cầu và hemoglobin" };
+  }
+  if (caseId === "xq_xoang" || name.includes("x-quang xoang")) {
+    return { chanDoanChiDinh: "Đau đầu kéo dài, theo dõi viêm xoang", ghiChu: "Chụp X-quang xoang tư thế Blondeau và Hirtz" };
   }
   const isChest = name.includes("nguc");
   const order = {
@@ -496,12 +506,12 @@ export const RESULT_CASES = [
   {
     id: "binh_thuong",
     title: "Kết quả bình thường",
-    expect: "CT: không tổn thương. Xét nghiệm: mọi chỉ số trong khoảng tham chiếu.",
+    expect: "Chụp: không tổn thương. Xét nghiệm: mọi chỉ số trong khoảng tham chiếu.",
   },
   {
     id: "bat_thuong",
     title: "Kết quả bất thường",
-    expect: "CT: có tổn thương, cần bác sĩ đọc CT xác nhận. Xét nghiệm: chỉ số vượt ngưỡng được đánh dấu.",
+    expect: "Chụp: hình ảnh viêm xoang, bác sĩ kết luận bằng case \"Viêm xoang\". Xét nghiệm: chỉ số vượt ngưỡng được đánh dấu.",
   },
 ];
 
@@ -522,16 +532,18 @@ const CT_FINDINGS = {
       summary: "Nhu mô não không thấy vùng tăng hay giảm tỷ trọng bất thường. Hệ thống não thất cân đối, đường giữa không di lệch. Xương sọ không thấy đường gãy.",
     },
     bat_thuong: {
-      ketLuanCt: "Ổ giảm tỷ trọng nhỏ vùng bao trong trái, nghi nhồi máu ổ khuyết.",
-      summary: "Ổ giảm tỷ trọng kích thước khoảng 8 mm vùng bao trong trái, bờ tương đối rõ. Không thấy xuất huyết. Đường giữa không di lệch.",
+      // Explains the headache and has a matching diagnosis in the catalogue.
+      ketLuanCt: "Hình ảnh viêm xoang trán và xoang sàng hai bên. Không thấy tổn thương nội sọ.",
+      summary: "Dày niêm mạc và ứ dịch xoang trán, xoang sàng hai bên. Nhu mô não không thấy vùng tăng hay giảm tỷ trọng bất thường. Đường giữa không di lệch.",
     },
   },
 };
 
 // General result of a service that has no indicators to measure.
 export function createDemoSummary(serviceName = "", abnormal = false) {
-  if (abnormal) return "Kết quả có chỉ số bất thường, đề nghị đối chiếu lâm sàng.";
   const name = normalize(serviceName);
+  if (abnormal && name.includes("xoang")) return "Mờ xoang hàm và xoang trán hai bên, có mức dịch. Hình ảnh viêm xoang.";
+  if (abnormal) return "Kết quả có chỉ số bất thường, đề nghị đối chiếu lâm sàng.";
   if (name.includes("dien tam do") || name.includes("ecg")) return "Nhịp xoang đều, tần số 76 lần/phút. Trục điện tim bình thường. Không thấy ST chênh.";
   if (name.includes("sieu am")) return "Cấu trúc và kích thước trong giới hạn bình thường. Không thấy hình ảnh bất thường khu trú.";
   if (name.includes("x-quang")) return "Cấu trúc xương và phần mềm trong giới hạn bình thường. Không thấy tổn thương khu trú.";
@@ -560,7 +572,7 @@ export function createDemoCtResult(serviceName = "", doctors = [], caseId = "bin
       diUngCt: "Chưa ghi nhận tiền sử dị ứng thuốc cản quang.",
       ketLuanCt: finding.ketLuanCt,
       danDoCt: caseId === "bat_thuong"
-        ? "Báo bác sĩ điều trị ngay để xử trí. Đối chiếu lâm sàng."
+        ? "Đối chiếu lâm sàng, khám thêm tai mũi họng."
         : "Đối chiếu lâm sàng, tái khám theo hẹn của bác sĩ điều trị.",
     },
     summary: finding.summary,

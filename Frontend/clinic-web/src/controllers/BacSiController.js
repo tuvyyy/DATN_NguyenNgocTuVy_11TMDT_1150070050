@@ -57,7 +57,8 @@ export function mapLanKhamDetail(payload) {
     gioiTinh: valueOf(patient, "gioiTinh", "GioiTinh") || "",
     ngaySinh: valueOf(patient, "ngaySinh", "NgaySinh") || null,
     soDienThoai: valueOf(patient, "soDienThoai", "SoDienThoai") || "",
-    diaChi: valueOf(patient, "diaChi", "DiaChi") || "",
+    // The API joins four parts with commas, so a missing address arrives as ", , , ".
+    diaChi: String(valueOf(patient, "diaChi", "DiaChi") || "").split(",").map((part) => part.trim()).filter(Boolean).join(", "),
 
     bacSi: valueOf(d, "bacSi", "BacSi") || null,
     phong: valueOf(d, "phong", "Phong") || null,

@@ -7,7 +7,7 @@ import {
   getReceptionAreasV2,
   getReceptionDictionariesV2,
   lookupPatientV2,
-  saveEncounterV2,
+  saveEncounterV2, searchWardLocationsV2,
   upsertPatientV2,
 } from "../api/TiepDonApi";
 
@@ -25,6 +25,7 @@ jest.mock("../api/TiepDonApi", () => ({
   getReceptionDictionariesV2: jest.fn(),
   lookupPatientV2: jest.fn(),
   saveEncounterV2: jest.fn(),
+  searchWardLocationsV2: jest.fn(),
   upsertPatientV2: jest.fn(),
 }));
 
@@ -48,6 +49,7 @@ function renderReception() {
 beforeEach(() => {
   jest.resetAllMocks();
   getEncounterListV2.mockResolvedValue({ items: [] });
+  searchWardLocationsV2.mockResolvedValue({ ok: true, data: [] });
   getReceptionDictionariesV2.mockResolvedValue(null);
   getReceptionAreasV2.mockResolvedValue({ items: [
     { id: 1, tenKhu: "Khu A", counters: [{ id: 1, tenQuay: "Quầy 1" }] },

@@ -128,6 +128,10 @@ describe("demoFill", () => {
 
     expect(createDemoExam(diseases, "loet_da_day").form.ket_qua).toMatch(/thuốc giảm đau/);
 
+    // An abnormal head CT shows sinusitis, and one exam case concludes exactly that.
+    expect(createDemoCtResult("CT Scan sọ não", [], "bat_thuong").ct.ketLuanCt).toMatch(/viêm xoang/);
+    expect(createDemoExam([{ id: 24, ten: "Đau nửa đầu" }, ...diseases], "viem_xoang").form).toMatchObject({ id_benh: "7", chan_doan_cuoi: "Viêm xoang" });
+
     const missing = createDemoExam(diseases, "thieu_chan_doan").form;
     expect(missing).toMatchObject({ chan_doan_cuoi: "", id_benh: "" });
     expect(missing.ket_qua).toBeTruthy();
@@ -159,7 +163,7 @@ describe("demoFill", () => {
     ];
     expect(findDemoOrderService(services, "ct_so_nao").id).toBe(2);
     expect(findDemoOrderService(services, "xet_nghiem").id).toBe(3);
-    expect(findDemoOrderService([], "ct_nguc")).toBeNull();
+    expect(findDemoOrderService([], "ct_so_nao")).toBeNull();
     expect(createDemoClinicalOrder("CT Scan ngực", "ct_thieu")).toMatchObject({ chanDoanChiDinh: "" });
     expect(createDemoClinicalOrder("Xét nghiệm máu", "xet_nghiem").chanDoanChiDinh).toBeTruthy();
   });

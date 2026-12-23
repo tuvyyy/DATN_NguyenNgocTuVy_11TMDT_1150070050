@@ -567,8 +567,8 @@ export default function ResultForm({
       return;
     }
     const demo = createDemoExam(benhOptions, demoCase.id);
-    if (demoCase.id === "loet_da_day" && !demo.disease) {
-      toast.warning("Danh mục bệnh chưa có Loét dạ dày tá tràng. Không dựng được case này.");
+    if (["loet_da_day", "viem_xoang"].includes(demoCase.id) && !demo.disease) {
+      toast.warning(`Danh mục bệnh chưa có bệnh của case "${demoCase.title}". Không dựng được case này.`);
       return;
     }
     // The ulcer case tells another story, so it also replaces what the initial exam says.
@@ -1093,7 +1093,7 @@ export default function ResultForm({
     printableCls.forEach((dv, index) => {
       addDocument({
         id: `ket-qua-cls-${dv.id}`,
-        title: dv.loaiKetQua==="CT"?"Phiếu chụp cắt lớp vi tính":`Kết quả cận lâm sàng ${index + 1}`,
+        title: dv.loaiKetQua==="CT"?"Phiếu chụp cắt lớp vi tính":`Kết quả ${dv.tenDvkt || `cận lâm sàng ${index + 1}`}`,
         description: dv.tenDvkt || dv.maDvkt || `Chỉ định #${dv.id}`,
         group: "CLS/DVKT",
         ready: true,
