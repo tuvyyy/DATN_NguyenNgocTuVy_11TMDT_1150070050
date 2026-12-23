@@ -48,6 +48,7 @@ import { formatAppointmentDate, formatAppointmentTime } from "../../../utils/app
 import DemoCaseMenu from "../../../components/DemoCaseMenu";
 import MoreMenu from "../../../components/MoreMenu";
 import DemoContinueCt from "../../../components/DemoContinueCt";
+import SelectField from "../../../components/ui/SelectField";
 import { EXAM_CASES, createDemoExam } from "../../../utils/demoFill";
 
 const lockedStatuses = new Set(["DA_KHAM", "CHO_THANH_TOAN", "DA_THANH_TOAN", "DA_HUY", "DA_DONG", "DONG"]);
@@ -182,6 +183,21 @@ function dvktDisplayClass(dv) {
 
 const treatmentOptions = ["Cho về", "Hẹn khám", "Nhập viện", "Chuyển viện", "Không khám"];
 const treatmentResults = ["Khỏi", "Đỡ", "Không thay đổi", "Tử vong", "Tử vong ngoại viện", "Không đánh giá"];
+const treatmentPapers = {
+  "Cho về": "Giấy kết luận cho về",
+  "Hẹn khám": "Phiếu hẹn khám lại",
+  "Nhập viện": "Giấy khám bệnh vào viện",
+  "Chuyển viện": "Giấy chuyển tuyến",
+  "Không khám": "Phiếu không khám, đóng hồ sơ",
+};
+const toOption = (value) => ({ value, label: value });
+const treatmentSelectOptions = treatmentOptions.map((value) => ({ value, label: value, description: treatmentPapers[value] }));
+const resultSelectOptions = treatmentResults.map(toOption);
+const transferReasonOptions = [
+  "Đủ điều kiện chuyển tuyến",
+  "Phù hợp yêu cầu chuyên môn kỹ thuật",
+  "Theo yêu cầu của người bệnh/người đại diện",
+].map(toOption);
 
 function conclusionPaperType(value) {
   const key = treatmentKey(value);
@@ -536,6 +552,7 @@ export default function ResultForm({
     setActiveTab(tab);
   };
 
+  const sampleDiagnosis = useRef("");
   // Presentation shortcut: fills the exam and conclusion fields; the doctor still reviews and saves.
   const fillDemoExam = async (demoCase) => {
     if (!selected?.id) return;
@@ -549,8 +566,18 @@ export default function ResultForm({
       toast.info(`${demoCase.title}: ${demoCase.expect}`, { autoClose: 6000 });
       return;
     }
-    const replacing = !!form.chan_doan_cuoi?.trim();
-    if (replacing) {
+    const demo = createDemoExam(benhOptions, demoCase.id);
+    if (demoCase.id === "loet_da_day" && !demo.disease) {
+      toast.warning("Danh mục bệnh chưa có Loét dạ dày tá tràng. Không dựng được case này.");
+      return;
+    }
+    // The ulcer case tells another story, so it also replaces what the initial exam says.
+    const replacing = !!form.chan_doan_cuoi?.trim()
+      || (demoCase.id === "loet_da_day" && INITIAL_FIELDS.some((name) => form[name]?.trim()));
+    // Ask only when text typed by hand, neither saved nor sample, would be lost.
+    const typedByHand = ![selected?.chanDoanCuoi, sampleDiagnosis.current, ""].includes(form.chan_doan_cuoi?.trim() || "")
+      || (demoCase.id === "loet_da_day" && initialKey(form) !== savedInitial.current);
+    if (replacing && typedByHand && demoCase.id !== "khong_kham") {
       const answer = await Swal.fire({
         icon: "question",
         title: "Thay nội dung đang nhập bằng kết quả khám mẫu?",
@@ -562,11 +589,7 @@ export default function ResultForm({
       if (!answer.isConfirmed) return;
     }
 
-    const demo = createDemoExam(benhOptions, demoCase.id);
-    if (demoCase.id === "loet_da_day" && !demo.disease) {
-      toast.warning("Danh mục bệnh chưa có Loét dạ dày tá tràng. Không dựng được case này.");
-      return;
-    }
+    sampleDiagnosis.current = demo.form.chan_doan_cuoi;
     // The first conclusion keeps what the doctor already wrote in the initial exam.
     setForm((old) => ({
       ...old,
@@ -584,7 +607,7 @@ export default function ResultForm({
     }));
     setValidationErrors({});
     setActiveTab("ketluan");
-    if (demo.disease || demoCase.id === "thieu_chan_doan") {
+    if (demo.disease || ["thieu_chan_doan", "khong_kham"].includes(demoCase.id)) {
       toast.info(`${demoCase.title}: ${demoCase.expect}`, { autoClose: 6000 });
     } else {
       toast.warning("Đã điền kết quả khám mẫu nhưng chưa tải được danh mục bệnh. Vui lòng chọn mã bệnh chính.");
@@ -1520,9 +1543,7 @@ export default function ResultForm({
         ) : (
           <>
             <DemoCaseMenu label="Điền mẫu" cases={EXAM_CASES} onPick={fillDemoExam} compact />
-            {activeTab === "ketluan"
-              ? <ActionButton icon={Save} label="Lưu kết luận" onClick={onSave} tone="green" compact />
-              : <ActionButton icon={FileText} label="Sang kết luận" onClick={() => goTab("ketluan")} tone="neutral" compact />}
+            {activeTab !== "ketluan" && <ActionButton icon={FileText} label="Sang kết luận" onClick={() => goTab("ketluan")} tone="neutral" compact />}
           </>
         )}
         <MoreMenu items={[
@@ -1631,55 +1652,27 @@ export default function ResultForm({
         )}
 
         {activeTab === "ketluan" && (
-          <div className="w-full overflow-hidden rounded-xl border border-emerald-200 bg-white shadow-md">
-            <div className="border-b border-emerald-100 bg-gradient-to-r from-emerald-600 via-teal-600 to-sky-600 p-4 text-white">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex min-w-0 items-start gap-3">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-white/15 ring-1 ring-white/25">
-                    <Save className="h-5 w-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-lg font-bold">Kết luận lượt khám</div>
-                    <div className="text-sm text-white/80">Chọn hướng điều trị, kết quả và lưu để đóng hồ sơ hoặc cập nhật giấy tờ tương ứng.</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-3 p-4">
-              <TreatmentOutcomePanel
-                selected={selected}
-                form={followUpForm}
-                onChange={onFollowUpChange}
-                examForm={form}
-                onExamChange={onChange}
-                benhOptions={benhOptions}
-                onSearchBenh={handleSearchBenh}
-                disabled={readonly}
-                errors={validationErrors}
-                onSign={onSignFollowUp}
-                onCancelSign={onCancelSignFollowUp}
-              />
-
-              {readonly && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-700">
-                  Hồ sơ đang khóa. Nếu cần sửa kết luận, dùng nút Mở lại trước rồi lưu lại kết quả.
-                </div>
-              )}
-
-              {!canConcludeNow && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-700">
-                  Còn {blockingClsCount} chỉ định chưa gửi kết quả hợp lệ. Hoàn tất hoặc hủy đúng nghiệp vụ trước khi kết luận khám.
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center justify-end gap-2 rounded-lg border border-emerald-100 bg-white px-3 py-3 shadow-sm">
-                <ActionButton icon={Printer} label="Mở trung tâm in" onClick={openPrintCenter} disabled={!selected?.id || !canExport} tone="purple" />
-                <ActionButton icon={Save} label="Lưu kết luận & mở in" onClick={onSave} disabled={readonly} tone="green" prominent />
-              </div>
-
-            </div>
-          </div>
+          <TreatmentOutcomePanel
+            selected={selected}
+            form={followUpForm}
+            onChange={onFollowUpChange}
+            examForm={form}
+            onExamChange={onChange}
+            benhOptions={benhOptions}
+            onSearchBenh={handleSearchBenh}
+            disabled={readonly}
+            errors={validationErrors}
+            onSign={onSignFollowUp}
+            onCancelSign={onCancelSignFollowUp}
+            notice={readonly ? "Hồ sơ đang khóa. Cần sửa kết luận thì bấm Mở lại."
+              : !canConcludeNow ? `Còn ${blockingClsCount} chỉ định chưa có kết quả hợp lệ. Hoàn tất hoặc hủy rồi mới kết luận.` : ""}
+            actions={!readonly && (
+              <>
+                {!followUpForm.daKy && <ActionButton icon={Pencil} label="Ký giấy" onClick={onSignFollowUp} tone="neutral" />}
+                <ActionButton icon={Save} label="Lưu kết luận" onClick={onSave} tone="green" />
+              </>
+            )}
+          />
         )}
 
         </div>
@@ -1827,7 +1820,7 @@ export function TabButton({ id, icon: Icon, label, count, alert, activeTab, setA
   );
 }
 
-function PaperHeader({ selected, title }) {
+function PaperHeader({ selected, title, date }) {
   return (
     <>
       <div className="flex flex-wrap items-start justify-between gap-4 text-sm text-slate-800">
@@ -1837,7 +1830,7 @@ function PaperHeader({ selected, title }) {
           <div className="mt-3">Khoa/phòng: <b>{selected?.phong?.tenPhong || "---"}</b></div>
         </div>
         <div className="text-right text-xs leading-5 text-slate-600">
-          <div>Ngày lập: {new Date().toLocaleDateString("vi-VN")}</div>
+          <div>Ngày lập: {(date ? new Date(date) : new Date()).toLocaleDateString("vi-VN")}</div>
           <div>Mã BN: {selected?.maBenhNhan || "---"}</div>
           <div>Mã HS: {selected?.maHoSo || "---"}</div>
         </div>
@@ -1873,7 +1866,7 @@ function InitialExamPaper({ selected, form, onChange, disabled, signedAt, onSign
   const field = { onChange, disabled, multiline: true, wide: true };
   return (
     <div className="rounded-sm border border-slate-300 bg-white p-6 shadow-inner">
-      <PaperHeader selected={selected} title="Phiếu khám bệnh" />
+      <PaperHeader selected={selected} title="Phiếu khám bệnh" date={signedAt} />
       <div className="space-y-5 text-sm text-slate-900">
         <PaperPatient selected={selected} />
         <div>
@@ -2219,7 +2212,7 @@ export function ActionButton({ icon: Icon, label, onClick, disabled, tone = "blu
   );
 }
 
-function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChange, benhOptions, onSearchBenh, disabled, errors = {}, onSign, onCancelSign }) {
+function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChange, benhOptions, onSearchBenh, disabled, errors = {}, onSign, onCancelSign, notice, actions }) {
   const key = treatmentKey(form.hinhThucDieuTri);
   const isFollowUp = key === "HEN_KHAM";
   const isAdmission = key === "NHAP_VIEN";
@@ -2238,17 +2231,13 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
 
   return (
     <div className="space-y-3">
-      <div className="rounded-xl border border-sky-100 bg-white p-3 shadow-sm">
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1.2fr_0.8fr]">
-          <PaperField label="Hướng điều trị" name="hinhThucDieuTri" value={form.hinhThucDieuTri} onChange={onChange} as="select" required error={errors.huong_xu_tri} disabled={disabled}>
-            <option value="" disabled>Chọn hướng điều trị</option>
-            {treatmentOptions.map((item) => <option key={item}>{item}</option>)}
-          </PaperField>
-          <PaperField label="Kết quả" name="ketQua" value={form.ketQua} onChange={onChange} as="select" required error={errors.ketQua} disabled={disabled}>
-            <option value="" disabled>Chọn kết quả</option>
-            {treatmentResults.map((item) => <option key={item}>{item}</option>)}
-          </PaperField>
+      <div className="sticky -top-4 z-20 rounded-xl border border-sky-100 bg-white p-3 shadow-sm">
+        <div className="flex flex-wrap items-end gap-3">
+          <OutcomeSelect label="Hướng điều trị" name="hinhThucDieuTri" value={form.hinhThucDieuTri} options={treatmentSelectOptions} placeholder="Chọn hướng" onChange={onChange} error={errors.huong_xu_tri} disabled={disabled} />
+          <OutcomeSelect label="Kết quả" name="ketQua" value={form.ketQua} options={resultSelectOptions} placeholder="Chọn kết quả" onChange={onChange} error={errors.ketQua} disabled={disabled} />
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div>
         </div>
+        {notice && <p className="mt-2 text-sm font-medium text-amber-800">{notice}</p>}
       </div>
 
       {!form.hinhThucDieuTri ? (
@@ -2257,24 +2246,14 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
         </p>
       ) : (
       <div className="rounded-sm border border-slate-300 bg-white p-6 shadow-inner">
-        <PaperHeader selected={selected} title={paperTitle} />
+        <PaperHeader selected={selected} title={paperTitle} date={form.signedAt} />
 
         <div className="space-y-5 text-sm text-slate-900">
           <PaperPatient selected={selected} />
 
-          <div>
-            <div className="mb-2 font-bold uppercase">II. Thông tin khám bệnh lần này</div>
-            <div className="grid grid-cols-1 gap-x-8 gap-y-2 md:grid-cols-2">
-              <PaperInfoLine label="Ngày khám" value={selected?.ngayKham || selected?.thoiGianBatDau || "---"} />
-              <PaperInfoLine label="Phòng khám" value={selected?.phong?.tenPhong || "---"} />
-              <PaperInfoLine label="Hướng điều trị" value={form.hinhThucDieuTri || "---"} />
-              <PaperInfoLine label="Kết quả" value={form.ketQua || "---"} />
-            </div>
-          </div>
-
           {!isNoExam && examForm && (
             <div>
-              <div className="mb-2 font-bold uppercase">III. Chẩn đoán và kết quả khám</div>
+              <div className="mb-2 font-bold uppercase">II. Chẩn đoán và kết quả khám</div>
               <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
                 <PaperLineField label="Chẩn đoán sơ bộ" name="chan_doan_so_bo" value={examForm.chan_doan_so_bo} onChange={onExamChange} multiline disabled={disabled} maxLength={255} wide />
                 <PaperLineField label="Kết quả khám" name="ket_qua" value={examForm.ket_qua} onChange={onExamChange} multiline maxLength={255} required error={errors.ket_qua} disabled={disabled} wide />
@@ -2287,7 +2266,6 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
                   error={errors.id_benh}
                   onSearch={onSearchBenh}
                 />
-                <PaperLineField label="Hướng xử trí" name="huong_xu_tri" value={examForm.huong_xu_tri} onChange={onExamChange} multiline required error={errors.huong_xu_tri} disabled={disabled} wide />
                 <PaperLineField label="Ghi chú/mô tả chẩn đoán" name="ghi_chu" value={examForm.ghi_chu} onChange={onExamChange} multiline error={errors.ghi_chu} disabled={disabled} wide />
               </div>
             </div>
@@ -2295,22 +2273,21 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
 
           {isFollowUp && (
             <div>
-              <div className="mb-2 font-bold uppercase">IV. Nội dung hẹn khám lại</div>
+              <div className="mb-2 font-bold uppercase">III. Nội dung hẹn khám lại</div>
               <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
                 <PaperLineField label="Quá trình bệnh lý" name="lyDoHen" value={form.lyDoHen} onChange={onChange} multiline required error={errors.lyDoHen} disabled={disabled} wide />
-                <PaperLineField label="Chẩn đoán/bệnh kèm theo" name="benhKemTheo" value={form.benhKemTheo} onChange={onChange} disabled={disabled} wide />
+                <PaperLineField label="Chẩn đoán/bệnh kèm theo" name="benhKemTheo" value={form.benhKemTheo} onChange={onChange} required error={errors.benhKemTheo} disabled={disabled} wide />
                 <PaperLineField label="Lời dặn" name="loiDan" value={form.loiDan} onChange={onChange} multiline disabled={disabled} wide />
                 <PaperLineField label="Hẹn khám vào ngày" name="ngayHen" value={form.ngayHen} onChange={onChange} type="date" min={formatDateInput(new Date())} required error={errors.ngayHen} disabled={disabled} />
                 <PaperLineField label="Giờ hẹn (nếu có)" name="gioHen" value={form.gioHen||""} onChange={onChange} type="time" disabled={disabled} />
-                <PaperLineField label="Tại phòng" name="phongHen" value={form.phongHen} onChange={onChange} required error={errors.phongHen} disabled={disabled} />
-                {errors.daKy && <div className="md:col-span-2 text-xs font-semibold text-red-600">{errors.daKy}</div>}
+                <PaperLineField label="Tại phòng" name="phongHen" value={form.phongHen} onChange={onChange} required error={errors.phongHen} disabled={disabled} wide />
               </div>
             </div>
           )}
 
           {isAdmission && (
             <div>
-              <div className="mb-2 font-bold uppercase">IV. Giấy khám bệnh vào viện</div>
+              <div className="mb-2 font-bold uppercase">III. Nội dung nhập viện</div>
               <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
                 <PaperLineField label="Lý do vào viện" name="lyDoVaoVien" value={form.lyDoVaoVien} onChange={onChange} multiline required error={errors.lyDoVaoVien} disabled={disabled} wide />
                 <PaperLineField label="Cho vào điều trị tại khoa" name="khoaNhapVien" value={form.khoaNhapVien} onChange={onChange} required error={errors.khoaNhapVien} disabled={disabled} wide />
@@ -2320,39 +2297,35 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
 
           {isTransfer && (
             <div>
-              <div className="mb-2 font-bold uppercase">IV. Giấy chuyển tuyến khám bệnh, chữa bệnh</div>
+              <div className="mb-2 font-bold uppercase">III. Nội dung chuyển tuyến</div>
               <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
                 <PaperLineField label="Kính gửi" name="kinhGui" value={form.kinhGui} onChange={onChange} required error={errors.kinhGui} disabled={disabled} wide />
                 <PaperLineField label="Dấu hiệu lâm sàng" name="dauHieuLamSang" value={form.dauHieuLamSang} onChange={onChange} multiline required error={errors.dauHieuLamSang} disabled={disabled} wide />
-                <PaperLineField label="Lý do chuyển tuyến" name="lyDoChuyenTuyen" value={form.lyDoChuyenTuyen} onChange={onChange} as="select" required error={errors.lyDoChuyenTuyen} disabled={disabled} wide>
-                  <option value="">Chọn lý do chuyển tuyến</option>
-                  <option>Đủ điều kiện chuyển tuyến</option>
-                  <option>Phù hợp yêu cầu chuyên môn kỹ thuật</option>
-                  <option>Theo yêu cầu của người bệnh/người đại diện</option>
-                </PaperLineField>
-                <PaperLineField label="Hướng điều trị" name="huongDieuTriChuyenTuyen" value={form.huongDieuTriChuyenTuyen} onChange={onChange} required error={errors.huongDieuTriChuyenTuyen} disabled={disabled} />
-                <PaperLineField label="Phương tiện vận chuyển" name="phuongTienVanChuyen" value={form.phuongTienVanChuyen} onChange={onChange} required error={errors.phuongTienVanChuyen} disabled={disabled} />
+                <div className="md:col-span-2" data-error={errors.lyDoChuyenTuyen ? "true" : undefined}>
+                  <div className="flex min-w-0 items-center gap-2 border-b border-dotted border-slate-300 pb-1">
+                    <span className="shrink-0 font-semibold">Lý do chuyển tuyến<span className="text-red-500"> *</span>:</span>
+                    <SelectField aria-label="Lý do chuyển tuyến" value={form.lyDoChuyenTuyen} options={transferReasonOptions} placeholder="Chọn lý do chuyển tuyến" onChange={(value) => onChange({ target: { name: "lyDoChuyenTuyen", value } })} disabled={disabled} className="min-w-0 flex-1" />
+                  </div>
+                  {errors.lyDoChuyenTuyen && <div className="mt-1 text-xs font-semibold text-red-600">{errors.lyDoChuyenTuyen}</div>}
+                </div>
+                <PaperLineField label="Hướng điều trị" name="huongDieuTriChuyenTuyen" value={form.huongDieuTriChuyenTuyen} onChange={onChange} required error={errors.huongDieuTriChuyenTuyen} disabled={disabled} wide />
+                <PaperLineField label="Phương tiện vận chuyển" name="phuongTienVanChuyen" value={form.phuongTienVanChuyen} onChange={onChange} required error={errors.phuongTienVanChuyen} disabled={disabled} wide />
               </div>
             </div>
           )}
 
           {isNoExam && (
             <div>
-              <div className="mb-2 font-bold uppercase">III. Lý do không khám/bỏ về</div>
+              <div className="mb-2 font-bold uppercase">II. Lý do không khám</div>
               <PaperLineField label="Lý do không khám/bỏ về" name="lyDoKhongKham" value={form.lyDoKhongKham} onChange={onChange} multiline required error={errors.lyDoKhongKham} disabled={disabled} wide />
+              {!disabled && <p className="mt-2 text-amber-800">Lưu kết luận sẽ đóng lượt khám và hủy các chỉ định còn chờ.</p>}
             </div>
           )}
 
-          {!isFollowUp && !isAdmission && !isTransfer && (
+          {!isFollowUp && !isAdmission && !isTransfer && !isNoExam && (
             <div>
-              <div className="mb-2 font-bold uppercase">{isNoExam ? "III. Kết luận khám" : "IV. Kết luận khám"}</div>
-              {isNoExam ? (
-                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 font-semibold text-amber-800">
-                  NB bỏ về/không khám: lưu kết luận sẽ đóng lượt khám và hủy các chỉ định còn ở trạng thái chờ.
-                </div>
-              ) : (
-                <PaperLineField label="Lời dặn sau khám" name="loiDan" value={form.loiDan} onChange={onChange} multiline required error={errors.loiDan} disabled={disabled} wide />
-              )}
+              <div className="mb-2 font-bold uppercase">III. Kết luận khám</div>
+              <PaperLineField label="Lời dặn sau khám" name="loiDan" value={form.loiDan} onChange={onChange} multiline required error={errors.loiDan} disabled={disabled} wide />
             </div>
           )}
         </div>
@@ -2398,7 +2371,7 @@ function TreatmentOutcomePanel({ selected, form, onChange, examForm, onExamChang
                   </figcaption>
                 </figure>
               )}
-              {errors.daKy && <div className="mt-2 text-xs font-semibold text-red-600">{errors.daKy}</div>}
+              {errors.daKy && <div data-error="true" className="mt-2 text-xs font-semibold text-red-600">{errors.daKy}</div>}
             </div>
           </div>
           <div className="text-right">
@@ -2422,7 +2395,7 @@ export function PaperInfoLine({ label, value }) {
   );
 }
 
-function PaperLineField({ label, name, value, onChange, as, type = "text", multiline, children, required, error, min, maxLength, disabled, wide }) {
+function PaperLineField({ label, name, value, onChange, type = "text", multiline, required, error, min, maxLength, disabled, wide }) {
   const inputClass =
     "min-h-8 w-full flex-1 border-0 bg-transparent px-1 py-0 text-sm font-semibold text-slate-950 outline-none focus:bg-sky-50 disabled:text-slate-500";
 
@@ -2432,11 +2405,7 @@ function PaperLineField({ label, name, value, onChange, as, type = "text", multi
         <span className="shrink-0 pt-1 font-semibold">
           {label}{required && <span className="text-red-500"> *</span>}:
         </span>
-        {as === "select" ? (
-          <select name={name} value={value} onChange={onChange} disabled={disabled} className={inputClass}>
-            {children}
-          </select>
-        ) : multiline ? (
+        {multiline ? (
           <textarea name={name} aria-label={label} value={value} onChange={onChange} disabled={disabled} rows={2} maxLength={maxLength} className={`${inputClass} resize-none leading-6`} />
         ) : type === "date" ? (
           <DatePickerField name={name} value={value} onChange={onChange} min={min} disabled={disabled} className={inputClass} />
@@ -2449,30 +2418,21 @@ function PaperLineField({ label, name, value, onChange, as, type = "text", multi
   );
 }
 
-function PaperField({ label, name, value, onChange, as, type = "text", multiline, children, required, error, min, disabled }) {
-  const commonClass =
-    `mt-1 w-full rounded-md border px-3 py-2 text-sm font-semibold outline-none transition focus:ring-2 disabled:bg-slate-100 disabled:text-slate-500 ${
-      error ? "border-red-300 bg-red-50/40 text-slate-800 focus:border-red-400 focus:ring-red-100" : "border-slate-300 bg-white text-slate-800 focus:border-sky-400 focus:ring-sky-100"
-    }`;
-
+function OutcomeSelect({ label, name, value, options, placeholder, onChange, error, disabled }) {
   return (
-    <label className="block">
-      <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
-        {label} {required && <span className="text-red-500">*</span>}
-      </div>
-      {as === "select" ? (
-        <select name={name} value={value} onChange={onChange} disabled={disabled} className={commonClass}>
-          {children}
-        </select>
-      ) : multiline ? (
-        <textarea name={name} value={value} onChange={onChange} disabled={disabled} rows={3} className={`${commonClass} resize-none`} />
-      ) : type === "date" ? (
-        <DatePickerField name={name} value={value} onChange={onChange} min={min} disabled={disabled} className={commonClass} />
-      ) : (
-        <input name={name} value={value} onChange={onChange} disabled={disabled} type={type} min={min} className={commonClass} />
-      )}
+    <div className="min-w-[150px] max-w-xs flex-1" data-field-name={name} data-error={error ? "true" : undefined}>
+      <SelectField
+        label={<>{label} <span className="text-red-600">*</span></>}
+        aria-label={label}
+        value={value}
+        options={options}
+        placeholder={placeholder}
+        onChange={(next) => onChange({ target: { name, value: next } })}
+        disabled={disabled}
+        className={`stays-readable${error ? " has-error" : ""}`}
+      />
       {error && <div className="mt-1 text-xs font-semibold text-red-600">{error}</div>}
-    </label>
+    </div>
   );
 }
 

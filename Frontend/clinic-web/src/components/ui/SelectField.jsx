@@ -4,7 +4,7 @@ import { Check, ChevronDown } from "lucide-react";
 import "./SelectField.css";
 
 // A controlled, select-only combobox. The popup lives outside scroll containers.
-export default function SelectField({ label, "aria-label": ariaLabel, prefix, value, options = [], onChange, disabled = false, hideLabel = false, className = "" }) {
+export default function SelectField({ label, "aria-label": ariaLabel, prefix, value, options = [], onChange, disabled = false, hideLabel = false, placeholder = "Chọn…", className = "" }) {
   const id = useId();
   const trigger = useRef(null);
   const popup = useRef(null);
@@ -14,6 +14,8 @@ export default function SelectField({ label, "aria-label": ariaLabel, prefix, va
   const [position, setPosition] = useState(null);
   const selected = options.findIndex(option => String(option.value) === String(value));
   const name = ariaLabel || label;
+  const described = options.some(option => option.description);
+  const listHeight = Math.min(340, options.length * (described ? 62 : 40) + 16);
 
   const show = (last = false) => {
     if (disabled || !options.length) return;
@@ -41,10 +43,10 @@ export default function SelectField({ label, "aria-label": ariaLabel, prefix, va
       const rect = trigger.current.getBoundingClientRect();
       const below = window.innerHeight - rect.bottom - 10;
       const above = rect.top - 10;
-      const upwards = below < Math.min(270, options.length * 38 + 12) && above > below;
-      const width = Math.min(Math.max(rect.width, 160), window.innerWidth - 16);
+      const upwards = below < listHeight && above > below;
+      const width = Math.min(Math.max(rect.width, described ? 250 : 160), window.innerWidth - 16);
       setPosition({ position: "fixed", width, left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
-        maxHeight: Math.min(280, Math.max(96, (upwards ? above : below) - 6)),
+        maxHeight: Math.min(listHeight, Math.max(96, (upwards ? above : below) - 6)),
         ...(upwards ? { bottom: window.innerHeight - rect.top + 5 } : { top: rect.bottom + 5 }) });
     };
     const closeOnScroll = event => { if (!(event.target instanceof Node) || !popup.current?.contains(event.target)) setOpen(false); };
@@ -52,7 +54,7 @@ export default function SelectField({ label, "aria-label": ariaLabel, prefix, va
     window.addEventListener("resize", place);
     window.addEventListener("scroll", closeOnScroll, true);
     return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", closeOnScroll, true); };
-  }, [open, options.length]);
+  }, [open, listHeight, described]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -97,7 +99,7 @@ export default function SelectField({ label, "aria-label": ariaLabel, prefix, va
       aria-activedescendant={open ? `${id}-option-${active}` : undefined} disabled={disabled}
       className={`ui-select-trigger${open ? " is-open" : ""}`} onClick={() => open ? setOpen(false) : show()} onKeyDown={keyDown}>
       {prefix && <span className="ui-select-prefix" aria-hidden="true">{prefix}</span>}
-      <span className="ui-select-value">{options[selected]?.label || "Chọn…"}</span>
+      <span className={`ui-select-value${selected < 0 ? " is-placeholder" : ""}`}>{options[selected]?.label || placeholder}</span>
       <ChevronDown size={15} aria-hidden="true" />
     </button>
     {open && position && createPortal(<ul ref={popup} id={`${id}-options`} role="listbox" aria-label={name} className="ui-select-popup" style={position}>

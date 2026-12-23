@@ -1,8 +1,30 @@
 import React, { useEffect, useState } from "react";
+import { Building2, CalendarDays, Clock, CreditCard, Phone } from "lucide-react";
+import "./Footer.css";
 
-const formatNow = (date) => new Intl.DateTimeFormat("vi-VN", {
-  weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
-}).format(date);
+// Same phone number as the printed papers (Clinic:Phone in the API settings).
+const CLINIC = { name: "Phòng khám đa khoa TIUV", phone: "0000 000 000", hours: "07:00 – 16:00, từ Thứ Hai đến Chủ Nhật" };
+
+const formatNow = (date) => {
+  const day = new Intl.DateTimeFormat("vi-VN", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" }).format(date);
+  const time = new Intl.DateTimeFormat("vi-VN", { hour: "2-digit", minute: "2-digit" }).format(date);
+  return `${day} · ${time}`;
+};
+
+function TickerCopy({ now, hidden }) {
+  const items = [
+    [Building2, CLINIC.name],
+    [Phone, `Điện thoại: ${CLINIC.phone}`],
+    [Clock, `Giờ làm việc: ${CLINIC.hours}`],
+    [CalendarDays, <time dateTime={now.toISOString()}>{formatNow(now)}</time>],
+    [CreditCard, "Đi khám nhớ mang CCCD và giấy hẹn"],
+  ];
+  return (
+    <ul className="clinic-ticker__copy" aria-hidden={hidden || undefined}>
+      {items.map(([Icon, text], index) => <li key={index}><Icon size={15} aria-hidden="true" />{text}</li>)}
+    </ul>
+  );
+}
 
 export default function Footer() {
   const [now, setNow] = useState(() => new Date());
@@ -12,16 +34,11 @@ export default function Footer() {
   }, []);
 
   return (
-    <footer className="flex w-full items-center justify-between gap-6 whitespace-nowrap bg-[#0077b6] px-6 py-2 text-xs text-white">
-      <p className="truncate">
-        <b className="text-sm">Phòng khám đa khoa TIUV</b>
-        <span className="ml-3 hidden sm:inline">Hệ thống quản lý khám chữa bệnh</span>
-      </p>
-      <p className="hidden lg:block">Tiếp đón, khám bệnh, cận lâm sàng, thu ngân và báo cáo</p>
-      <p className="shrink-0">
-        <time dateTime={now.toISOString()}>{formatNow(now)}</time>
-        <span className="ml-3 hidden md:inline">© {now.getFullYear()} TIUV</span>
-      </p>
+    <footer className="clinic-ticker">
+      <div className="clinic-ticker__track">
+        <TickerCopy now={now} />
+        <TickerCopy now={now} hidden />
+      </div>
     </footer>
   );
 }

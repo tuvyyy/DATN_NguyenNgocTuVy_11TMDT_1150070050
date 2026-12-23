@@ -145,14 +145,17 @@ export const FORECAST_CASES = [
 
 export const EXAM_CASES = [
   { id: "so_bo", title: "Khám ban đầu, chờ cận lâm sàng", expect: "Chưa kết luận. Bấm \"Lưu và chỉ định CLS\" để chẩn đoán đi theo phiếu." },
-  { id: "cho_ve", title: "Đau nửa đầu, cho về", expect: "Đủ thông tin bắt buộc. Lưu kết luận bình thường." },
-  { id: "hen_kham", title: "Đau nửa đầu, hẹn khám sau 7 ngày", expect: "Điền sẵn kết luận và giấy hẹn khám. Bác sĩ ký giấy hẹn rồi lưu kết luận." },
+  { id: "cho_ve", title: "Đau nửa đầu, cho về", expect: "Đủ giấy kết luận và lời dặn. Bác sĩ ký rồi lưu." },
+  { id: "hen_kham", title: "Đau nửa đầu, hẹn khám sau 7 ngày", expect: "Đủ phiếu hẹn khám lại: ngày, giờ, phòng. Bác sĩ ký rồi lưu." },
+  { id: "nhap_vien", title: "Đau đầu nặng, nhập viện", expect: "Đủ giấy khám bệnh vào viện: lý do và khoa điều trị." },
+  { id: "chuyen_vien", title: "Đau đầu nặng, chuyển viện", expect: "Đủ giấy chuyển tuyến: nơi nhận, lý do, phương tiện." },
+  { id: "khong_kham", title: "Bệnh nhân xin về, không khám", expect: "Lưu xong đóng hồ sơ, hủy chỉ định còn chờ. Lượt đã thanh toán thì bị chặn." },
   {
     id: "loet_da_day",
-    title: "Loét dạ dày tá tràng",
+    title: "Loét dạ dày do thuốc giảm đau",
     expect: "Dùng trước case kê đơn \"Chống chỉ định\": kê Ibuprofen sẽ bị chặn.",
   },
-  { id: "thieu_chan_doan", title: "Thiếu chẩn đoán cuối", expect: "Bấm lưu bị chặn: bắt buộc nhập chẩn đoán cuối." },
+  { id: "thieu_chan_doan", title: "Thiếu chẩn đoán cuối", expect: "Bấm ký hoặc lưu đều bị chặn, báo thiếu chẩn đoán cuối và mã bệnh." },
 ];
 
 // Diagnosis templates keyed by words found in the disease name.
@@ -178,7 +181,8 @@ const EXAM_TEMPLATES = [
   {
     keys: ["loet da day", "da day", "tieu hoa", "trao nguoc"],
     soBo: "Theo dõi loét dạ dày tá tràng",
-    ketQua: "Đau thượng vị âm ỉ, tăng khi đói. Bụng mềm, ấn thượng vị đau. Không phản ứng thành bụng.",
+    // Same patient as the other cases: the headache was treated with painkillers for too long.
+    ketQua: "Đau đầu kéo dài, tự uống thuốc giảm đau nhiều ngày. Buồn nôn, đau thượng vị âm ỉ, tăng khi đói. Bụng mềm, ấn thượng vị đau. Không dấu thần kinh khu trú.",
     loiDan: "Ăn đúng giờ, tránh cay nóng, rượu bia và thuốc giảm đau kháng viêm. Tái khám ngay nếu đi ngoài phân đen.",
   },
   {
@@ -206,6 +210,13 @@ function chooseDisease(options, caseId) {
   return options.length ? pick(options) : null;
 }
 
+// Every case starts from a clean paper, so nothing stays from a case picked earlier.
+const EMPTY_PAPER = {
+  loiDan: "", lyDoHen: "", benhKemTheo: "", ngayHen: "", gioHen: "", ghiChu: "", lyDoVaoVien: "",
+  kinhGui: "", dauHieuLamSang: "", lyDoChuyenTuyen: "", huongDieuTriChuyenTuyen: "", phuongTienVanChuyen: "",
+  lyDoKhongKham: "",
+};
+
 export function createDemoExam(diseaseOptions = [], caseId = "cho_ve", today = new Date()) {
   if (caseId === "so_bo") {
     return {
@@ -216,6 +227,18 @@ export function createDemoExam(diseaseOptions = [], caseId = "cho_ve", today = n
         benh_kem_theo: "Chưa ghi nhận bệnh nền",
       },
       followUp: {},
+    };
+  }
+  if (caseId === "khong_kham") {
+    return {
+      disease: null,
+      form: { chan_doan_cuoi: "", id_benh: "", id_benh_kem_theo: [] },
+      followUp: {
+        ...EMPTY_PAPER,
+        hinhThucDieuTri: "Không khám",
+        ketQua: "Không đánh giá",
+        lyDoKhongKham: "Người bệnh có việc gấp, xin về trước khi khám. Đã dặn quay lại nếu đau đầu tăng hoặc nôn nhiều.",
+      },
     };
   }
   const options = diseaseOptions.filter((item) => item?.id && item?.ten);
@@ -229,6 +252,7 @@ export function createDemoExam(diseaseOptions = [], caseId = "cho_ve", today = n
     chan_doan_cuoi: diagnosis,
     ket_qua: template.ketQua,
     id_benh: disease ? String(disease.id) : "",
+    id_benh_kem_theo: [],
     ghi_chu: "",
   };
   if (caseId === "thieu_chan_doan") {
@@ -236,11 +260,12 @@ export function createDemoExam(diseaseOptions = [], caseId = "cho_ve", today = n
     form.id_benh = "";
   }
 
-  let followUp = { hinhThucDieuTri: "Cho về", ketQua: "Đỡ", loiDan: template.loiDan };
+  let followUp = { ...EMPTY_PAPER, hinhThucDieuTri: "Cho về", ketQua: "Đỡ", loiDan: template.loiDan };
   if (caseId === "hen_kham") {
     const appointment = new Date(today);
     appointment.setDate(appointment.getDate() + 7);
     followUp = {
+      ...EMPTY_PAPER,
       hinhThucDieuTri: "Hẹn khám",
       ketQua: "Đỡ",
       loiDan: "Mang theo giấy hẹn, đơn thuốc và kết quả cận lâm sàng khi tái khám.",
@@ -248,6 +273,25 @@ export function createDemoExam(diseaseOptions = [], caseId = "cho_ve", today = n
       benhKemTheo: diagnosis,
       ngayHen: toDateInput(appointment),
       gioHen: "08:00",
+    };
+  } else if (caseId === "nhap_vien") {
+    followUp = {
+      ...EMPTY_PAPER,
+      hinhThucDieuTri: "Nhập viện",
+      ketQua: "Không thay đổi",
+      lyDoVaoVien: "Đau đầu dữ dội kéo dài trên 72 giờ, nôn nhiều, không đáp ứng thuốc uống. Cần truyền dịch và theo dõi nội trú.",
+      khoaNhapVien: "Ngoại thần kinh",
+    };
+  } else if (caseId === "chuyen_vien") {
+    followUp = {
+      ...EMPTY_PAPER,
+      hinhThucDieuTri: "Chuyển viện",
+      ketQua: "Không thay đổi",
+      kinhGui: "Khoa Thần kinh, bệnh viện đa khoa tuyến trên",
+      dauHieuLamSang: "Đau đầu dữ dội kéo dài trên 72 giờ, nôn nhiều, không đáp ứng thuốc uống. Tỉnh, không dấu thần kinh khu trú.",
+      lyDoChuyenTuyen: "Phù hợp yêu cầu chuyên môn kỹ thuật",
+      huongDieuTriChuyenTuyen: "Chụp MRI sọ não, điều trị nội trú chuyên khoa thần kinh",
+      phuongTienVanChuyen: "Xe cứu thương, có nhân viên y tế đi cùng",
     };
   }
 
@@ -339,7 +383,7 @@ export const PRESCRIPTION_CASES = [
   {
     id: "chong_chi_dinh",
     title: "Chống chỉ định theo bệnh",
-    expect: "Chẩn đoán chính Loét dạ dày tá tràng (case khám số 2), kê Ibuprofen. Đơn bị chặn.",
+    expect: "Chẩn đoán chính Loét dạ dày tá tràng (chọn case khám Loét dạ dày trước), kê Ibuprofen. Đơn bị chặn.",
     variants: [[IBUPROFEN_400]],
   },
   {

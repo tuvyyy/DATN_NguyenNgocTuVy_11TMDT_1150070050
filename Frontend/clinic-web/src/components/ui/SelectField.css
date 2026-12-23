@@ -14,7 +14,11 @@
 .ui-select-trigger.is-open { background: #fff; border-color: var(--color-primary); box-shadow: 0 0 0 3px rgb(0 119 182 / 0.10); }
 .ui-select-trigger.is-open > svg { transform: rotate(180deg); color: var(--color-primary); }
 .ui-select-trigger:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }
+.ui-select.has-error .ui-select-trigger { border-color: #f87171; background: #fef2f2; }
 .ui-select-trigger:disabled { opacity: .5; cursor: not-allowed; }
+/* A locked record is still read, so its choices keep full contrast. */
+.ui-select.stays-readable .ui-select-trigger:disabled { opacity: 1; background: #f1f5f9; }
+.ui-select.stays-readable .ui-select-trigger:disabled > svg { display: none; }
 .ui-select-popup {
   z-index: 300; list-style: none; margin: 0; padding: 7px;
   border: 1px solid var(--color-border); border-radius: 14px; background: #fff;

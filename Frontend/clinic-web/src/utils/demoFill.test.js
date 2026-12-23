@@ -1,6 +1,7 @@
 import {
   createDemoClinicalOrder,
   createDemoCtResult,
+  EXAM_CASES,
   createDemoExam,
   createDemoIndicatorValue,
   createDemoIntake,
@@ -125,9 +126,29 @@ describe("demoFill", () => {
 
     expect(Object.keys(createDemoExam(diseases, "so_bo").form)).toEqual(["ket_qua", "chan_doan_so_bo", "benh_kem_theo"]);
 
+    expect(createDemoExam(diseases, "loet_da_day").form.ket_qua).toMatch(/thuốc giảm đau/);
+
     const missing = createDemoExam(diseases, "thieu_chan_doan").form;
     expect(missing).toMatchObject({ chan_doan_cuoi: "", id_benh: "" });
     expect(missing.ket_qua).toBeTruthy();
+  });
+
+  test("every conclusion case fills the required fields of its own paper and nothing from another one", () => {
+    const required = {
+      cho_ve: ["Cho về", "loiDan"],
+      hen_kham: ["Hẹn khám", "lyDoHen", "benhKemTheo", "ngayHen", "gioHen", "loiDan"],
+      nhap_vien: ["Nhập viện", "lyDoVaoVien", "khoaNhapVien"],
+      chuyen_vien: ["Chuyển viện", "kinhGui", "dauHieuLamSang", "lyDoChuyenTuyen", "huongDieuTriChuyenTuyen", "phuongTienVanChuyen"],
+      khong_kham: ["Không khám", "lyDoKhongKham"],
+    };
+    Object.entries(required).forEach(([id, [treatment, ...fields]]) => {
+      const { followUp } = createDemoExam([{ id: 24, ten: "Đau nửa đầu" }], id, today);
+      expect(EXAM_CASES.some((item) => item.id === id)).toBe(true);
+      expect(followUp.hinhThucDieuTri).toBe(treatment);
+      expect(followUp.ketQua).toBeTruthy();
+      const filled = Object.keys(followUp).filter((key) => followUp[key] && !["hinhThucDieuTri", "ketQua"].includes(key));
+      expect(filled.sort()).toEqual([...fields].sort());
+    });
   });
 
   test("order cases pick the matching service and leave the CT diagnosis empty for the blocked case", () => {

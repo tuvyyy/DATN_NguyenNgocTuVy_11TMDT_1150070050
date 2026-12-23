@@ -1,0 +1,8 @@
+.clinic-ticker { overflow: hidden; background: #0077b6; color: #fff; padding: 9px 0; font-size: 13px; font-weight: 600; user-select: none; }
+.clinic-ticker__track { display: flex; width: max-content; animation: clinic-ticker 45s linear infinite; }
+.clinic-ticker:hover .clinic-ticker__track { animation-play-state: paused; }
+/* Two equal copies: moving by one copy makes the loop seamless. */
+.clinic-ticker__copy { display: flex; flex-shrink: 0; align-items: center; justify-content: space-around; min-width: 100vw; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
+.clinic-ticker__copy li { display: flex; align-items: center; gap: 7px; padding: 0 28px; }
+.clinic-ticker__copy time { font-variant-numeric: tabular-nums; }
+@keyframes clinic-ticker { to { transform: translateX(-50%); } }
